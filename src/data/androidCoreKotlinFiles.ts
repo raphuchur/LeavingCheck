@@ -5,6 +5,7 @@ import appSettingsStateKt from '../../app/src/main/java/com/leavingcheck/app/dat
 import leavingCheckRepositoryKt from '../../app/src/main/java/com/leavingcheck/app/data/LeavingCheckRepository.kt?raw';
 import leavingCheckWidgetProviderKt from '../../app/src/main/java/com/leavingcheck/app/widget/LeavingCheckWidgetProvider.kt?raw';
 import nfcTagParserKt from '../../app/src/main/java/com/leavingcheck/app/nfc/NfcTagParser.kt?raw';
+import nfcTagWriterKt from '../../app/src/main/java/com/leavingcheck/app/nfc/NfcTagWriter.kt?raw';
 import hapticFeedbackHelperKt from '../../app/src/main/java/com/leavingcheck/app/nfc/HapticFeedbackHelper.kt?raw';
 import wifiSsidReaderKt from '../../app/src/main/java/com/leavingcheck/app/wifi/WifiSsidReader.kt?raw';
 import homeWifiMonitorKt from '../../app/src/main/java/com/leavingcheck/app/wifi/HomeWifiMonitor.kt?raw';
@@ -43,8 +44,15 @@ export const ANDROID_CORE_KOTLIN_FILES: AndroidProjectFile[] = [
     path: 'app/src/main/java/com/leavingcheck/app/nfc/NfcTagParser.kt',
     category: 'NFC & WLAN',
     language: 'kotlin',
-    summary: 'Extrahiert die Hardware-UID aus Tag.id als Hex-String für Android 8 bis 15',
+    summary: 'Extrahiert Hardware-UID sowie LeavingCheck-NDEF-Payload-ID aus NFC-Intents (Android 8–15)',
     content: nfcTagParserKt,
+  },
+  {
+    path: 'app/src/main/java/com/leavingcheck/app/nfc/NfcTagWriter.kt',
+    category: 'NFC & WLAN',
+    language: 'kotlin',
+    summary: 'Beschreibt Ndef- & NdefFormatable-Tags mit Custom-MIME + Android Application Record (AAR) für Direktstart',
+    content: nfcTagWriterKt,
   },
   {
     path: 'app/src/main/java/com/leavingcheck/app/nfc/HapticFeedbackHelper.kt',

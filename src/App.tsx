@@ -131,6 +131,7 @@ export default function App() {
                 permissions={state.permissions}
                 onUpdatePermissions={state.setPermissions}
                 pendingNewNfcItem={state.pendingNewNfcItem}
+                nfcWriteState={state.nfcWriteState}
                 snackbarMessage={state.snackbarMessage}
                 isHighlighted={phoneHighlighted}
                 onToggleItem={state.toggleItem}
@@ -138,6 +139,9 @@ export default function App() {
                 onRenameItem={state.renameItem}
                 onDeleteItem={state.deleteItem}
                 onUnlinkNfcTag={state.unlinkNfcTag}
+                onStartNfcWrite={state.startNfcWrite}
+                onCreateItemAndStartNfcWrite={state.createItemAndStartNfcWrite}
+                onCancelNfcWrite={state.cancelNfcWrite}
                 onManualReset={state.manualResetAll}
                 onConfirmNewNfcName={state.confirmNewNfcItemName}
                 onDismissNewNfcDialog={state.dismissNewNfcItemDialog}
@@ -156,6 +160,7 @@ export default function App() {
                 settings={state.settings}
                 simulatedCurrentSsid={state.simulatedCurrentSsid}
                 permissions={state.permissions}
+                nfcWriteState={state.nfcWriteState}
                 activityLog={state.activityLog}
                 webNfcSupported={state.webNfcSupported}
                 webNfcActive={state.webNfcActive}

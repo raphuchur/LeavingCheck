@@ -100,9 +100,15 @@ class LeavingCheckRepository(private val context: Context) {
     }
 
     suspend fun addItem(title: String) {
+        addItemAndReturn(title)
+    }
+
+    suspend fun addItemAndReturn(title: String): CheckItem? {
         val trimmed = title.trim()
-        if (trimmed.isEmpty()) return
-        updateItems { list -> list + CheckItem(title = trimmed) }
+        if (trimmed.isEmpty()) return null
+        val created = CheckItem(title = trimmed)
+        updateItems { list -> list + created }
+        return created
     }
 
     suspend fun renameItem(id: String, newTitle: String) {
@@ -123,29 +129,61 @@ class LeavingCheckRepository(private val context: Context) {
         }
     }
 
+    suspend fun linkNfcTagToItem(itemId: String, rawUid: String?) {
+        val normalizedUid = rawUid?.trim()?.uppercase()?.takeIf { it.isNotEmpty() }
+        updateItems { list ->
+            list.map { item ->
+                when {
+                    item.id == itemId -> item.copy(nfcTagUid = normalizedUid ?: item.nfcTagUid)
+                    normalizedUid != null && item.nfcTagUid.equals(normalizedUid, ignoreCase = true) ->
+                        item.copy(nfcTagUid = null)
+                    else -> item
+                }
+            }
+        }
+    }
+
     suspend fun resetAllChecks() {
         updateItems { list -> list.map { it.copy(isChecked = false) } }
     }
 
-    suspend fun handleNfcTagScanned(rawUid: String): NfcScanResult {
-        val normalizedUid = rawUid.trim().uppercase()
+    suspend fun handleNfcTagScanned(
+        rawUid: String?,
+        payloadItemId: String? = null
+    ): NfcScanResult? {
+        val normalizedUid = rawUid?.trim()?.uppercase()?.takeIf { it.isNotEmpty() }
+        val normalizedItemId = payloadItemId?.trim()?.takeIf { it.isNotEmpty() }
+        if (normalizedUid == null && normalizedItemId == null) return null
+
         val now = System.currentTimeMillis()
-        lateinit var result: NfcScanResult
+        var result: NfcScanResult? = null
 
         context.leavingCheckDataStore.edit { prefs ->
             val currentItems = decodeItems(prefs)
-            val existing = currentItems.firstOrNull {
-                it.nfcTagUid.equals(normalizedUid, ignoreCase = true)
+            val existingByPayload = normalizedItemId?.let { targetId ->
+                currentItems.firstOrNull { it.id == targetId }
             }
+            val existingByUid = normalizedUid?.let { uid ->
+                currentItems.firstOrNull { it.nfcTagUid.equals(uid, ignoreCase = true) }
+            }
+            val existing = existingByPayload ?: existingByUid
 
             val updatedItems = if (existing != null) {
                 val updated = existing.copy(
                     isChecked = true,
-                    lastCheckedTimestamp = now
+                    lastCheckedTimestamp = now,
+                    nfcTagUid = normalizedUid ?: existing.nfcTagUid
                 )
                 result = NfcScanResult.CheckedExisting(updated)
-                currentItems.map { if (it.id == existing.id) updated else it }
-            } else {
+                currentItems.map { item ->
+                    when {
+                        item.id == existing.id -> updated
+                        normalizedUid != null && item.nfcTagUid.equals(normalizedUid, ignoreCase = true) ->
+                            item.copy(nfcTagUid = null)
+                        else -> item
+                    }
+                }
+            } else if (normalizedUid != null) {
                 val nextIndex = nextAutoNfcNumber(currentItems)
                 val created = CheckItem(
                     title = "NFC-Check #$nextIndex",
@@ -155,13 +193,17 @@ class LeavingCheckRepository(private val context: Context) {
                 )
                 result = NfcScanResult.CreatedNew(created)
                 currentItems + created
+            } else {
+                currentItems
             }
 
             prefs[Keys.INITIALIZED] = true
             prefs[Keys.ITEMS_JSON] = json.encodeToString(updatedItems)
         }
 
-        LeavingCheckWidgetProvider.requestUpdate(context)
+        if (result != null) {
+            LeavingCheckWidgetProvider.requestUpdate(context)
+        }
         return result
     }
 

@@ -4,6 +4,7 @@ import {
   AppSettingsState,
   AppThemeMode,
   CheckItem,
+  NfcWriteState,
   WifiPermissionState,
 } from '../types/leavingCheck';
 
@@ -139,6 +140,7 @@ export function useLeavingCheckState() {
     nearbyWifiGranted: true,
   });
   const [pendingNewNfcItem, setPendingNewNfcItem] = useState<CheckItem | null>(null);
+  const [nfcWriteState, setNfcWriteState] = useState<NfcWriteState>({ status: 'idle' });
   const [snackbarMessage, setSnackbarMessage] = useState<string | null>(null);
   const [activityLog, setActivityLog] = useState<ActivityLogEntry[]>([]);
   const [webNfcSupported] = useState<boolean>(
@@ -149,9 +151,11 @@ export function useLeavingCheckState() {
   const snackbarTimerRef = useRef<number | null>(null);
   const itemsRef = useRef<CheckItem[]>(items);
   const settingsRef = useRef<AppSettingsState>(settings);
+  const nfcWriteStateRef = useRef<NfcWriteState>(nfcWriteState);
 
   itemsRef.current = items;
   settingsRef.current = settings;
+  nfcWriteStateRef.current = nfcWriteState;
 
   useEffect(() => {
     try {
@@ -246,7 +250,9 @@ export function useLeavingCheckState() {
     (id: string) => {
       const target = itemsRef.current.find((item) => item.id === id);
       setItems((prev) =>
-        prev.map((item) => (item.id === id ? { ...item, nfcTagUid: null } : item))
+        prev.map((item) =>
+          item.id === id ? { ...item, nfcTagUid: null, nfcTagProgrammed: false } : item
+        )
       );
       showSnackbar('NFC-Verknüpfung entfernt');
       if (target) {
@@ -256,6 +262,33 @@ export function useLeavingCheckState() {
     [appendLog, showSnackbar]
   );
 
+  const startNfcWrite = useCallback((item: CheckItem) => {
+    setNfcWriteState({ status: 'ready', itemId: item.id, itemTitle: item.title });
+  }, []);
+
+  const createItemAndStartNfcWrite = useCallback(
+    (title: string) => {
+      const trimmed = title.trim();
+      if (!trimmed) return;
+      const created: CheckItem = {
+        id: createId(),
+        title: trimmed,
+        nfcTagUid: null,
+        nfcTagProgrammed: false,
+        isChecked: false,
+        lastCheckedTimestamp: null,
+      };
+      setItems((prev) => [...prev, created]);
+      setNfcWriteState({ status: 'ready', itemId: created.id, itemTitle: created.title });
+      appendLog('check', `Punkt „${trimmed}“ angelegt & für NFC-Tag-Schreiben ausgewählt`);
+    },
+    [appendLog]
+  );
+
+  const cancelNfcWrite = useCallback(() => {
+    setNfcWriteState({ status: 'idle' });
+  }, []);
+
   const manualResetAll = useCallback(() => {
     setItems((prev) => prev.map((item) => ({ ...item, isChecked: false })));
     showSnackbar('Checkliste manuell zurückgesetzt');
@@ -263,9 +296,36 @@ export function useLeavingCheckState() {
   }, [appendLog, showSnackbar]);
 
   const handleNfcScan = useCallback(
-    (rawUid: string) => {
+    (rawUid: string, options?: { fromClosedApp?: boolean }) => {
       const normalizedUid = rawUid.trim().toUpperCase();
       if (!normalizedUid) return;
+
+      const writeState = nfcWriteStateRef.current;
+      if (writeState.status === 'ready' && !options?.fromClosedApp) {
+        triggerHapticFeedback();
+        setItems((prev) =>
+          prev.map((item) => {
+            if (item.id === writeState.itemId) {
+              return { ...item, nfcTagUid: normalizedUid, nfcTagProgrammed: true };
+            }
+            if (item.nfcTagUid?.toUpperCase() === normalizedUid) {
+              return { ...item, nfcTagUid: null, nfcTagProgrammed: false };
+            }
+            return item;
+          })
+        );
+        setNfcWriteState({
+          status: 'success',
+          itemTitle: writeState.itemTitle,
+          tagUidHex: normalizedUid,
+        });
+        showSnackbar(`✓ NFC-Sticker für „${writeState.itemTitle}“ beschrieben (NDEF + AAR)`);
+        appendLog(
+          'nfc',
+          `Tag (${normalizedUid}) beschrieben → MIME + AAR com.leavingcheck.app für „${writeState.itemTitle}“`
+        );
+        return;
+      }
 
       const now = Date.now();
       const currentItems = itemsRef.current;
@@ -283,8 +343,14 @@ export function useLeavingCheckState() {
               : item
           )
         );
-        showSnackbar(`✓ ${existing.title} per NFC bestätigt`);
-        appendLog('nfc', `Bekannter Sticker (${normalizedUid}) → „${existing.title}“ bestätigt`);
+        const prefix = options?.fromClosedApp ? 'App per AAR gestartet · ' : '';
+        showSnackbar(`${prefix}✓ ${existing.title} per NFC bestätigt`);
+        appendLog(
+          'nfc',
+          options?.fromClosedApp
+            ? `Hintergrund-Start per AAR (${normalizedUid}) → LeavingCheck geöffnet & „${existing.title}“ abgehakt`
+            : `Bekannter Sticker (${normalizedUid}) → „${existing.title}“ bestätigt`
+        );
       } else {
         const autoIndex = getNextAutoNfcIndex(currentItems);
         const created: CheckItem = {
@@ -616,6 +682,7 @@ export function useLeavingCheckState() {
     permissions,
     setPermissions,
     pendingNewNfcItem,
+    nfcWriteState,
     snackbarMessage,
     activityLog,
     webNfcSupported,
@@ -625,6 +692,9 @@ export function useLeavingCheckState() {
     renameItem,
     deleteItem,
     unlinkNfcTag,
+    startNfcWrite,
+    createItemAndStartNfcWrite,
+    cancelNfcWrite,
     manualResetAll,
     handleNfcScan,
     confirmNewNfcItemName,

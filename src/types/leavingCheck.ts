@@ -4,9 +4,15 @@ export interface CheckItem {
   id: string;
   title: string;
   nfcTagUid: string | null;
+  nfcTagProgrammed?: boolean;
   isChecked: boolean;
   lastCheckedTimestamp: number | null;
 }
+
+export type NfcWriteState =
+  | { status: 'idle' }
+  | { status: 'ready'; itemId: string; itemTitle: string }
+  | { status: 'success'; itemTitle: string; tagUidHex: string };
 
 export interface AppSettingsState {
   homeWifiSsid: string | null;

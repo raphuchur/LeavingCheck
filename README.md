@@ -67,11 +67,11 @@
 ## Erste Schritte & NFC-Sticker nutzen
 
 1. **Prüfpunkte pflegen:** Tippe auf das **+** unten rechts, um manuell einen Punkt anzulegen. Über das **⋮**-Menü an jedem Eintrag kannst du Punkte umbenennen, löschen oder eine NFC-Verknüpfung entfernen.
-2. **NFC-Sticker verknüpfen (ohne extra Schreib-App):**
-   - Du brauchst keine Daten auf den Sticker zu schreiben – LeavingCheck liest direkt die eindeutige Hardware-UID des NFC-Chips (`NfcA`, `Ndef`, `MifareUltralight` usw.).
-   - Halte einen neuen Sticker einfach an die Rückseite deines Smartphones (NFC muss in den Android-Schnelleinstellungen aktiv sein).
-   - Die App öffnet sich automatisch (oder reagiert im Vordergrund), hakt den neuen Punkt ab und fragt nach dem Namen.
-3. **Im Alltag abhaken:** Beim Verlassen der Wohnung hältst du dein Handy kurz an die beklebten Stellen (z. B. Herd, Balkontür, Haustür) oder tippst die verbleibenden Punkte manuell an, bis die Status-Karte grün wird.
+2. **NFC-Sticker beschreiben (für Direktstart auch bei geschlossener App):**
+   - Wechsle unten in der Navigationsleiste auf den Tab **NFC-Tags**.
+   - Wähle einen Prüfpunkt aus (oder lege direkt dort einen neuen an) und halte einen leeren oder wiederbeschreibbaren NFC-Sticker (z. B. NTAG213/215/216) ca. 1 Sekunde ruhig an die Rückseite deines Smartphones.
+   - LeavingCheck schreibt einen eigenen NDEF-Datensatz plus **Android Application Record (`com.leavingcheck.app`)** auf den Sticker – damit startet Android künftig auch bei komplett geschlossener App direkt LeavingCheck (ohne Auswahldialog) und hakt exakt diesen Punkt ab.
+3. **Im Alltag abhaken:** Entsperrtes Handy kurz an die beklebten Stellen (z. B. Herd, Balkontür, Haustür) halten oder verbleibende Punkte manuell antippen, bis die Status-Karte grün wird. Unbekannte Sticker bei geöffneter App legen weiterhin automatisch einen neuen Punkt an.
 
 ---
 

@@ -7,6 +7,7 @@ import checkItemRowKt from '../../app/src/main/java/com/leavingcheck/app/ui/comp
 import checkDialogsKt from '../../app/src/main/java/com/leavingcheck/app/ui/components/CheckDialogs.kt?raw';
 import settingsBottomSheetKt from '../../app/src/main/java/com/leavingcheck/app/ui/components/SettingsBottomSheet.kt?raw';
 import mainScreenKt from '../../app/src/main/java/com/leavingcheck/app/ui/screens/MainScreen.kt?raw';
+import nfcTagWriterScreenKt from '../../app/src/main/java/com/leavingcheck/app/ui/screens/NfcTagWriterScreen.kt?raw';
 import leavingCheckApplicationKt from '../../app/src/main/java/com/leavingcheck/app/LeavingCheckApplication.kt?raw';
 import mainActivityKt from '../../app/src/main/java/com/leavingcheck/app/MainActivity.kt?raw';
 
@@ -57,8 +58,15 @@ export const ANDROID_UI_KOTLIN_FILES: AndroidProjectFile[] = [
     path: 'app/src/main/java/com/leavingcheck/app/ui/screens/MainScreen.kt',
     category: 'ViewModel & UI',
     language: 'kotlin',
-    summary: 'Material-3-Hauptbildschirm mit Status-Karte, Checkliste, Reset-, Settings-Button und FAB',
+    summary: 'Material-3-Hauptbildschirm mit 2-Tab-Navigation (Checkliste & NFC-Tags), Status-Karte und FAB',
     content: mainScreenKt,
+  },
+  {
+    path: 'app/src/main/java/com/leavingcheck/app/ui/screens/NfcTagWriterScreen.kt',
+    category: 'ViewModel & UI',
+    language: 'kotlin',
+    summary: 'Eigene Seite zum Beschreiben von NFC-Tags inkl. NDEF-Payload & Android Application Record (AAR)',
+    content: nfcTagWriterScreenKt,
   },
   {
     path: 'app/src/main/java/com/leavingcheck/app/LeavingCheckApplication.kt',

@@ -8,12 +8,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.Nfc
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -38,13 +42,20 @@ import com.leavingcheck.app.ui.components.StatusSummaryCard
 import com.leavingcheck.app.viewmodel.LeavingCheckViewModel
 import kotlinx.coroutines.flow.collectLatest
 
+private enum class AppDestination {
+    CHECKLIST,
+    NFC_WRITER
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainScreen(viewModel: LeavingCheckViewModel) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
+    var activeDestination by remember { mutableStateOf(AppDestination.CHECKLIST) }
     var showAddDialog by remember { mutableStateOf(false) }
+    var showAddForNfcDialog by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<CheckItem?>(null) }
     var showSettingsSheet by remember { mutableStateOf(false) }
 
@@ -59,16 +70,22 @@ fun MainScreen(viewModel: LeavingCheckViewModel) {
             TopAppBar(
                 title = {
                     Text(
-                        text = "LeavingCheck",
+                        text = if (activeDestination == AppDestination.CHECKLIST) {
+                            "LeavingCheck"
+                        } else {
+                            "NFC-Tags beschreiben"
+                        },
                         fontWeight = FontWeight.SemiBold
                     )
                 },
                 actions = {
-                    IconButton(onClick = viewModel::onManualReset) {
-                        Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = "Alle Punkte zurücksetzen"
-                        )
+                    if (activeDestination == AppDestination.CHECKLIST) {
+                        IconButton(onClick = viewModel::onManualReset) {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = "Alle Punkte zurücksetzen"
+                            )
+                        }
                     }
                     IconButton(onClick = { showSettingsSheet = true }) {
                         Icon(
@@ -79,43 +96,89 @@ fun MainScreen(viewModel: LeavingCheckViewModel) {
                 }
             )
         },
+        bottomBar = {
+            NavigationBar {
+                NavigationBarItem(
+                    selected = activeDestination == AppDestination.CHECKLIST,
+                    onClick = {
+                        activeDestination = AppDestination.CHECKLIST
+                        viewModel.onCancelNfcWrite()
+                    },
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Checklist,
+                            contentDescription = "Checkliste"
+                        )
+                    },
+                    label = { Text("Checkliste") }
+                )
+                NavigationBarItem(
+                    selected = activeDestination == AppDestination.NFC_WRITER,
+                    onClick = { activeDestination = AppDestination.NFC_WRITER },
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Nfc,
+                            contentDescription = "NFC-Tags"
+                        )
+                    },
+                    label = { Text("NFC-Tags") }
+                )
+            }
+        },
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         floatingActionButton = {
-            FloatingActionButton(onClick = { showAddDialog = true }) {
-                Icon(
-                    imageVector = Icons.Rounded.Add,
-                    contentDescription = "Prüfpunkt hinzufügen"
-                )
+            if (activeDestination == AppDestination.CHECKLIST) {
+                FloatingActionButton(onClick = { showAddDialog = true }) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = "Prüfpunkt hinzufügen"
+                    )
+                }
             }
         }
     ) { innerPadding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = 8.dp,
-                bottom = 88.dp
-            ),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            item(key = "status_summary_card") {
-                StatusSummaryCard(
-                    checkedCount = uiState.checkedCount,
-                    totalCount = uiState.totalCount,
-                    modifier = Modifier.padding(bottom = 6.dp)
-                )
+        when (activeDestination) {
+            AppDestination.CHECKLIST -> {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding),
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = 8.dp,
+                        bottom = 88.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    item(key = "status_summary_card") {
+                        StatusSummaryCard(
+                            checkedCount = uiState.checkedCount,
+                            totalCount = uiState.totalCount,
+                            modifier = Modifier.padding(bottom = 6.dp)
+                        )
+                    }
+
+                    items(items = uiState.items, key = { it.id }) { item ->
+                        CheckItemRow(
+                            item = item,
+                            onToggle = { viewModel.onToggleItem(item.id) },
+                            onRenameClick = { renameTarget = item },
+                            onUnlinkNfcClick = { viewModel.onUnlinkNfcTag(item.id) },
+                            onDeleteClick = { viewModel.onDeleteItem(item.id) }
+                        )
+                    }
+                }
             }
 
-            items(items = uiState.items, key = { it.id }) { item ->
-                CheckItemRow(
-                    item = item,
-                    onToggle = { viewModel.onToggleItem(item.id) },
-                    onRenameClick = { renameTarget = item },
-                    onUnlinkNfcClick = { viewModel.onUnlinkNfcTag(item.id) },
-                    onDeleteClick = { viewModel.onDeleteItem(item.id) }
+            AppDestination.NFC_WRITER -> {
+                NfcTagWriterScreen(
+                    items = uiState.items,
+                    writeStatus = uiState.nfcWriteStatus,
+                    onSelectItemToWrite = viewModel::onStartNfcWrite,
+                    onRequestCreateItemToWrite = { showAddForNfcDialog = true },
+                    onCancelWrite = viewModel::onCancelNfcWrite,
+                    modifier = Modifier.padding(innerPadding)
                 )
             }
         }
@@ -130,6 +193,19 @@ fun MainScreen(viewModel: LeavingCheckViewModel) {
             onConfirm = { newTitle ->
                 viewModel.onAddItem(newTitle)
                 showAddDialog = false
+            }
+        )
+    }
+
+    if (showAddForNfcDialog) {
+        AddOrRenameItemDialog(
+            title = "Neuer Punkt für NFC-Tag",
+            initialValue = "",
+            confirmLabel = "Anlegen & beschreiben",
+            onDismiss = { showAddForNfcDialog = false },
+            onConfirm = { newTitle ->
+                viewModel.onCreateItemAndStartNfcWrite(newTitle)
+                showAddForNfcDialog = false
             }
         )
     }

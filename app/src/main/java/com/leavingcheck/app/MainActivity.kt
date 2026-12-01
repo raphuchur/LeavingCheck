@@ -71,8 +71,24 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun processNfcIntent(intent: Intent?) {
-        val tagUidHex = NfcTagParser.extractTagUidHex(intent) ?: return
-        viewModel.onNfcTagScanned(tagUidHex) {
+        val parsed = NfcTagParser.parseIntent(intent) ?: return
+        val state = viewModel.uiState.value
+        val detectedTag = parsed.tag
+
+        if (state.isNfcWriteModeActive && detectedTag != null) {
+            viewModel.onNfcTagDetectedForWrite(
+                tag = detectedTag,
+                packageName = packageName
+            ) {
+                HapticFeedbackHelper.vibrateNfcConfirmation(this)
+            }
+            return
+        }
+
+        viewModel.onNfcTagScanned(
+            tagUidHex = parsed.uidHex,
+            payloadItemId = parsed.checkItemId
+        ) {
             HapticFeedbackHelper.vibrateNfcConfirmation(this)
         }
     }

@@ -7,6 +7,7 @@ import {
   Edit3,
   ExternalLink,
   Link2Off,
+  ListChecks,
   LocateFixed,
   MoreVertical,
   Nfc,
@@ -20,6 +21,7 @@ import {
   AppSettingsState,
   AppThemeMode,
   CheckItem,
+  NfcWriteState,
   WifiPermissionState,
 } from '../types/leavingCheck';
 import { formatLastChecked } from '../utils/timeFormat';
@@ -34,6 +36,7 @@ interface MobilePreviewPhoneProps {
   permissions: WifiPermissionState;
   onUpdatePermissions: (next: WifiPermissionState) => void;
   pendingNewNfcItem: CheckItem | null;
+  nfcWriteState: NfcWriteState;
   snackbarMessage: string | null;
   isHighlighted?: boolean;
   onToggleItem: (id: string) => void;
@@ -41,6 +44,9 @@ interface MobilePreviewPhoneProps {
   onRenameItem: (id: string, title: string) => void;
   onDeleteItem: (id: string) => void;
   onUnlinkNfcTag: (id: string) => void;
+  onStartNfcWrite: (item: CheckItem) => void;
+  onCreateItemAndStartNfcWrite: (title: string) => void;
+  onCancelNfcWrite: () => void;
   onManualReset: () => void;
   onConfirmNewNfcName: (title: string) => void;
   onDismissNewNfcDialog: () => void;
@@ -58,6 +64,7 @@ export function MobilePreviewPhone({
   permissions,
   onUpdatePermissions,
   pendingNewNfcItem,
+  nfcWriteState,
   snackbarMessage,
   isHighlighted = false,
   onToggleItem,
@@ -65,6 +72,9 @@ export function MobilePreviewPhone({
   onRenameItem,
   onDeleteItem,
   onUnlinkNfcTag,
+  onStartNfcWrite,
+  onCreateItemAndStartNfcWrite,
+  onCancelNfcWrite,
   onManualReset,
   onConfirmNewNfcName,
   onDismissNewNfcDialog,
@@ -74,8 +84,10 @@ export function MobilePreviewPhone({
   onUpdateDailyTimeReset,
   onSelectThemeMode,
 }: MobilePreviewPhoneProps) {
+  const [phoneTab, setPhoneTab] = useState<'checklist' | 'nfc'>('checklist');
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [showAddDialog, setShowAddDialog] = useState(false);
+  const [addDialogMode, setAddDialogMode] = useState<'checklist' | 'nfc'>('checklist');
   const [newItemTitle, setNewItemTitle] = useState('');
   const [renameTarget, setRenameTarget] = useState<CheckItem | null>(null);
   const [renameValue, setRenameValue] = useState('');
@@ -154,24 +166,26 @@ export function MobilePreviewPhone({
       }`}
     >
       {/* Material 3 TopAppBar */}
-      <div className="flex h-16 shrink-0 items-center justify-between border-b border-slate-200/80 bg-white px-4 dark:border-slate-800 dark:bg-slate-900">
+      <div className="flex h-14 shrink-0 items-center justify-between border-b border-slate-200/80 bg-white px-4 dark:border-slate-800 dark:bg-slate-900">
         <span
           className="text-lg font-semibold tracking-tight text-slate-900 dark:text-slate-50"
           style={{ fontFamily: 'var(--font-display)' }}
         >
-          LeavingCheck
+          {phoneTab === 'checklist' ? 'LeavingCheck' : 'NFC-Tags beschreiben'}
         </span>
 
         <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={onManualReset}
-            title="Alle Punkte zurücksetzen"
-            aria-label="Alle Punkte zurücksetzen"
-            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
-          >
-            <RotateCcw className="h-5 w-5" />
-          </button>
+          {phoneTab === 'checklist' && (
+            <button
+              type="button"
+              onClick={onManualReset}
+              title="Alle Punkte zurücksetzen"
+              aria-label="Alle Punkte zurücksetzen"
+              className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
+            >
+              <RotateCcw className="h-5 w-5" />
+            </button>
+          )}
 
           <button
             type="button"
@@ -186,12 +200,13 @@ export function MobilePreviewPhone({
       </div>
 
       {/* Main Scrollable Content */}
-      <div
-        className="flex-1 space-y-3 overflow-y-auto p-4 pb-24"
-        onClick={() => {
-          if (openMenuId !== null) setOpenMenuId(null);
-        }}
-      >
+      {phoneTab === 'checklist' ? (
+        <div
+          className="flex-1 space-y-3 overflow-y-auto p-4 pb-24"
+          onClick={() => {
+            if (openMenuId !== null) setOpenMenuId(null);
+          }}
+        >
         {/* Prominent Status Summary Card */}
         <div
           className={`flex items-center gap-4 rounded-2xl border p-4 transition-colors duration-200 ${
@@ -365,7 +380,134 @@ export function MobilePreviewPhone({
             })}
           </ul>
         )}
-      </div>
+        </div>
+      ) : (
+        <div className="flex-1 space-y-3.5 overflow-y-auto p-4 pb-6">
+          {/* Status Card for NFC Tag Writer */}
+          {nfcWriteState.status === 'idle' && (
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-800/80">
+              <div className="flex items-start gap-3">
+                <Nfc className="mt-0.5 h-6 w-6 shrink-0 text-blue-700 dark:text-blue-400" />
+                <div>
+                  <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-50">
+                    NFC-Sticker für Direktstart beschreiben
+                  </h2>
+                  <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                    Speichert Prüfpunkt-ID und Android Application Record (
+                    <code className="font-mono text-[11px]">com.leavingcheck.app</code>) auf dem
+                    Tag – öffnet LeavingCheck auch bei geschlossener App direkt und hakt ab.
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {nfcWriteState.status === 'ready' && (
+            <div className="rounded-2xl border border-blue-300 bg-blue-50 p-4 dark:border-blue-800 dark:bg-blue-950/60">
+              <div className="flex items-start gap-3">
+                <Nfc className="mt-0.5 h-6 w-6 shrink-0 text-blue-700 dark:text-blue-400" />
+                <div className="min-w-0 flex-1">
+                  <h2 className="text-sm font-semibold text-blue-950 dark:text-blue-100">
+                    Bereit: „{nfcWriteState.itemTitle}“
+                  </h2>
+                  <p className="mt-1 text-xs leading-relaxed text-blue-900/85 dark:text-blue-200/85">
+                    Halte jetzt deinen NFC-Sticker ans Smartphone (oder klicke rechts im Simulator
+                    auf einen Tag, um ihn mit NDEF + AAR zu beschreiben).
+                  </p>
+                </div>
+              </div>
+              <div className="mt-3 flex justify-end">
+                <button
+                  type="button"
+                  onClick={onCancelNfcWrite}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-blue-300 bg-white px-3 py-1.5 text-xs font-medium text-blue-900 hover:bg-blue-50 dark:border-blue-700 dark:bg-slate-900 dark:text-blue-100"
+                >
+                  <X className="h-3.5 w-3.5" />
+                  <span>Abbrechen</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {nfcWriteState.status === 'success' && (
+            <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 dark:border-emerald-900 dark:bg-emerald-950/60">
+              <div className="flex items-start gap-3">
+                <CheckCircle2 className="mt-0.5 h-6 w-6 shrink-0 text-emerald-700 dark:text-emerald-400" />
+                <div>
+                  <h2 className="text-sm font-semibold text-emerald-950 dark:text-emerald-100">
+                    Sticker für „{nfcWriteState.itemTitle}“ beschrieben
+                  </h2>
+                  <p className="mt-1 text-xs leading-relaxed text-emerald-900/85 dark:text-emerald-200/85">
+                    UID <span className="font-mono">{nfcWriteState.tagUidHex}</span> · NDEF + AAR
+                    gespeichert. Öffnet LeavingCheck künftig auch bei geschlossener App.
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Create new item directly for NFC write */}
+          <button
+            type="button"
+            onClick={() => {
+              setAddDialogMode('nfc');
+              setShowAddDialog(true);
+            }}
+            className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-blue-100/80 px-4 py-2.5 text-xs font-semibold text-blue-900 transition-colors hover:bg-blue-100 dark:bg-blue-950/70 dark:text-blue-100 dark:hover:bg-blue-950"
+          >
+            <Plus className="h-4 w-4" />
+            <span>Neuen Prüfpunkt anlegen &amp; Tag beschreiben</span>
+          </button>
+
+          <div>
+            <p className="mb-2 text-xs font-semibold text-slate-500 dark:text-slate-400">
+              Prüfpunkt zum Beschreiben auswählen
+            </p>
+            <ul className="space-y-2">
+              {items.map((item) => {
+                const isSelected =
+                  nfcWriteState.status === 'ready' && nfcWriteState.itemId === item.id;
+                return (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      onClick={() => onStartNfcWrite(item)}
+                      className={`flex min-h-[60px] w-full items-center gap-3 rounded-2xl border px-4 py-3 text-left transition-colors ${
+                        isSelected
+                          ? 'border-blue-600 bg-blue-50/70 dark:border-blue-500 dark:bg-blue-950/50'
+                          : 'border-slate-200 bg-white hover:border-blue-300 dark:border-slate-800 dark:bg-slate-800/70 dark:hover:border-blue-800'
+                      }`}
+                    >
+                      <Nfc
+                        className={`h-5 w-5 shrink-0 ${
+                          isSelected || item.nfcTagUid
+                            ? 'text-blue-700 dark:text-blue-400'
+                            : 'text-slate-400 dark:text-slate-500'
+                        }`}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-sm font-medium text-slate-900 dark:text-slate-100">
+                          {item.title}
+                        </div>
+                        <div className="truncate text-[11px] text-slate-500 dark:text-slate-400">
+                          {item.nfcTagProgrammed
+                            ? `AAR beschrieben (${item.nfcTagUid})`
+                            : item.nfcTagUid
+                              ? `Nur UID verknüpft (${item.nfcTagUid})`
+                              : 'Noch kein Sticker · Tippen zum Beschreiben'}
+                        </div>
+                      </div>
+                      <span className="shrink-0 text-xs font-semibold text-blue-700 dark:text-blue-400">
+                        {isSelected ? 'Aktiv' : 'Beschreiben'}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        </div>
+      )}
 
       {/* Snackbar Banner */}
       {snackbarMessage && (
@@ -378,31 +520,75 @@ export function MobilePreviewPhone({
         </div>
       )}
 
-      {/* Material 3 Floating Action Button */}
-      <button
-        type="button"
-        onClick={() => setShowAddDialog(true)}
-        aria-label="Prüfpunkt hinzufügen"
-        className="absolute bottom-5 right-5 z-10 flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-700 text-white shadow-md transition-transform duration-150 hover:bg-blue-800 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 dark:bg-blue-600 dark:hover:bg-blue-500"
-      >
-        <Plus className="h-6 w-6" />
-      </button>
+      {/* Material 3 Floating Action Button (Checklist Tab only) */}
+      {phoneTab === 'checklist' && (
+        <button
+          type="button"
+          onClick={() => {
+            setAddDialogMode('checklist');
+            setShowAddDialog(true);
+          }}
+          aria-label="Prüfpunkt hinzufügen"
+          className="absolute bottom-20 right-5 z-10 flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-700 text-white shadow-md transition-transform duration-150 hover:bg-blue-800 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 dark:bg-blue-600 dark:hover:bg-blue-500"
+        >
+          <Plus className="h-6 w-6" />
+        </button>
+      )}
 
-      {/* Dialog: Add Item */}
+      {/* Material 3 Bottom NavigationBar (2 Thumb-Zone Destinations) */}
+      <nav
+        aria-label="App-Navigation"
+        className="grid h-16 shrink-0 grid-cols-2 border-t border-slate-200/80 bg-white/95 backdrop-blur-sm dark:border-slate-800 dark:bg-slate-900/95"
+      >
+        <button
+          type="button"
+          onClick={() => {
+            setPhoneTab('checklist');
+            onCancelNfcWrite();
+          }}
+          className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors ${
+            phoneTab === 'checklist'
+              ? 'text-blue-700 dark:text-blue-400'
+              : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+          }`}
+        >
+          <ListChecks className="h-5 w-5" aria-hidden="true" />
+          <span>Checkliste</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setPhoneTab('nfc')}
+          className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors ${
+            phoneTab === 'nfc'
+              ? 'text-blue-700 dark:text-blue-400'
+              : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+          }`}
+        >
+          <Nfc className="h-5 w-5" aria-hidden="true" />
+          <span>NFC-Tags</span>
+        </button>
+      </nav>
+
+      {/* Dialog: Add Item (Checklist or Direct NFC Write) */}
       {showAddDialog && (
         <div className="absolute inset-0 z-30 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-xs">
           <form
             onSubmit={(e) => {
               e.preventDefault();
               if (newItemTitle.trim()) {
-                onAddItem(newItemTitle);
+                if (addDialogMode === 'nfc') {
+                  onCreateItemAndStartNfcWrite(newItemTitle);
+                } else {
+                  onAddItem(newItemTitle);
+                }
                 setShowAddDialog(false);
               }
             }}
             className="w-full max-w-sm rounded-3xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-700 dark:bg-slate-900"
           >
             <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-50">
-              Neuer Prüfpunkt
+              {addDialogMode === 'nfc' ? 'Neuer Punkt für NFC-Tag' : 'Neuer Prüfpunkt'}
             </h3>
             <label className="mt-4 block text-xs font-medium text-slate-600 dark:text-slate-400">
               Bezeichnung
@@ -428,7 +614,7 @@ export function MobilePreviewPhone({
                 disabled={!newItemTitle.trim()}
                 className="min-h-[40px] rounded-lg bg-blue-700 px-4 py-2 text-sm font-medium text-white hover:bg-blue-800 disabled:opacity-50 dark:bg-blue-600 dark:hover:bg-blue-500"
               >
-                Hinzufügen
+                {addDialogMode === 'nfc' ? 'Anlegen & beschreiben' : 'Hinzufügen'}
               </button>
             </div>
           </form>

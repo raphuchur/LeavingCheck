@@ -17,6 +17,7 @@ import {
   ActivityLogEntry,
   AppSettingsState,
   CheckItem,
+  NfcWriteState,
   WifiPermissionState,
 } from '../types/leavingCheck';
 import { generateRandomNfcUid } from '../utils/timeFormat';
@@ -27,11 +28,12 @@ interface HardwareTestBenchProps {
   settings: AppSettingsState;
   simulatedCurrentSsid: string | null;
   permissions: WifiPermissionState;
+  nfcWriteState: NfcWriteState;
   activityLog: ActivityLogEntry[];
   webNfcSupported: boolean;
   webNfcActive: boolean;
   onWidgetClick: () => void;
-  onSimulateNfcScan: (uid: string) => void;
+  onSimulateNfcScan: (uid: string, options?: { fromClosedApp?: boolean }) => void;
   onStartWebNfc: () => void;
   onSwitchNetwork: (ssid: string | null) => void;
   onTriggerWorkManager: () => void;
@@ -47,6 +49,7 @@ export function HardwareTestBench({
   settings,
   simulatedCurrentSsid,
   permissions,
+  nfcWriteState,
   activityLog,
   webNfcSupported,
   webNfcActive,
@@ -102,6 +105,14 @@ export function HardwareTestBench({
         </div>
 
         <div className="mt-5 space-y-4">
+          {nfcWriteState.status === 'ready' && (
+            <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-xs text-blue-900 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-100">
+              <strong>Schreibmodus aktiv für „{nfcWriteState.itemTitle}“:</strong> Klicke unten auf{' '}
+              <em>Leeren NFC-Sticker dranhalten</em> oder einen vorhandenen Sticker, um NDEF-Payload
+              + AAR (<code className="font-mono">com.leavingcheck.app</code>) zu schreiben.
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
@@ -109,7 +120,11 @@ export function HardwareTestBench({
               className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-slate-800 active:scale-[0.98] dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white"
             >
               <Nfc className="h-4 w-4" />
-              <span>Unbekannten NFC-Sticker scannen</span>
+              <span>
+                {nfcWriteState.status === 'ready'
+                  ? 'Leeren NFC-Sticker dranhalten & beschreiben'
+                  : 'Unbekannten NFC-Sticker scannen'}
+              </span>
             </button>
 
             <form
@@ -134,19 +149,19 @@ export function HardwareTestBench({
                 disabled={!customUid.trim()}
                 className="min-h-[44px] shrink-0 rounded-xl border border-slate-300 px-3.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
               >
-                Scannen
+                {nfcWriteState.status === 'ready' ? 'Beschreiben' : 'Scannen'}
               </button>
             </form>
           </div>
 
           <div className="border-t border-slate-100 pt-4 dark:border-slate-800">
             <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              Verknüpfte Sticker direkt antippen
+              Verknüpfte Sticker direkt antippen (bei AAR-Tags auch als Hintergrund-Start testbar)
             </p>
             {linkedItems.length === 0 ? (
               <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
-                Aktuell sind keine NFC-Sticker verknüpft. Scanne oben einen unbekannten Sticker, um
-                automatisch einen neuen Check anzulegen.
+                Aktuell sind keine NFC-Sticker verknüpft. Beschreibe einen Tag im Tab „NFC-Tags“
+                oder scanne oben einen neuen Sticker.
               </p>
             ) : (
               <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -154,7 +169,12 @@ export function HardwareTestBench({
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => item.nfcTagUid && onSimulateNfcScan(item.nfcTagUid)}
+                    onClick={() =>
+                      item.nfcTagUid &&
+                      onSimulateNfcScan(item.nfcTagUid, {
+                        fromClosedApp: nfcWriteState.status !== 'ready' && Boolean(item.nfcTagProgrammed),
+                      })
+                    }
                     className="flex min-h-[48px] items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-left transition-colors hover:border-blue-300 hover:bg-blue-50/60 dark:border-slate-800 dark:bg-slate-950/50 dark:hover:border-blue-800 dark:hover:bg-blue-950/30"
                   >
                     <div className="min-w-0">
@@ -163,6 +183,7 @@ export function HardwareTestBench({
                       </div>
                       <div className="truncate font-mono text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
                         {item.nfcTagUid}
+                        {item.nfcTagProgrammed ? ' · NDEF+AAR' : ''}
                       </div>
                     </div>
                     <Nfc
