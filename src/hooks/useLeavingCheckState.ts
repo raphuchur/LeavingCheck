@@ -1078,14 +1078,14 @@ export function useLeavingCheckState() {
 
   const triggerWorkManagerCheck = useCallback(() => {
     if (!permissions.backgroundLocationGranted) {
-      showSnackbar('Hintergrund-Standort fehlt: WorkManager kann SSID im Hintergrund nicht lesen');
+      showSnackbar(i18nRef.current.t('snackbar.bg_location_missing'));
       appendLog(
         'wifi',
-        'WorkManager (15 Min.): ACCESS_BACKGROUND_LOCATION fehlt → SSID blockiert'
+        'Hintergrund-Check (15 Min.): Hintergrund-Standort fehlt → SSID blockiert'
       );
       return;
     }
-    evaluateAutoResetRules(simulatedCurrentSsid, 'WorkManager (15 Min.)');
+    evaluateAutoResetRules(simulatedCurrentSsid, 'Hintergrund-Check (15 Min.)');
   }, [
     appendLog,
     evaluateAutoResetRules,

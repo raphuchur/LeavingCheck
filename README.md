@@ -36,7 +36,7 @@ Schlanke, lokal arbeitende Android-Checklisten-App für den Moment vor dem Verla
 
 - **Standort-Berechtigung fürs Heim-WLAN:** Android verlangt ab Version 10 die Standortfreigabe, damit Apps den Namen des verbundenen WLANs (SSID) auslesen dürfen. GPS-Koordinaten werden weder erhoben noch gespeichert.
 - **NFC reagiert nicht:** NFC muss in den Android-Systemeinstellungen aktiv und der Bildschirm entsperrt sein.
-- **Hintergrund-Reset verzögert sich:** Android prüft über `WorkManager` frühestens alle 15 Minuten; bei strengen Akku-Einstellungen LeavingCheck unter *App-Info → Akku* auf **Uneingeschränkt** stellen.
+- **Hintergrund-Reset verzögert sich:** Android prüft den WLAN-Status im Hintergrund frühestens alle 15 Minuten; bei strengen Akku-Einstellungen LeavingCheck unter *App-Info → Akku* auf **Uneingeschränkt** stellen.
 
 ---
 

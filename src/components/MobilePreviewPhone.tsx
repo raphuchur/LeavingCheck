@@ -1,12 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeft,
   BookOpen,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  ChevronUp,
   Circle,
+  Clock,
   Download,
   Edit3,
   ExternalLink,
+  HelpCircle,
   Home,
   LayoutGrid,
   Link2Off,
@@ -15,6 +21,7 @@ import {
   LocateFixed,
   MoreVertical,
   Nfc,
+  Palette,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -149,12 +156,32 @@ export function MobilePreviewPhone({
   const [renameValue, setRenameValue] = useState('');
   const [nfcDialogValue, setNfcDialogValue] = useState('');
   const [showSettingsSheet, setShowSettingsSheet] = useState(false);
+  const [settingsView, setSettingsView] = useState<
+    'overview' | 'homes' | 'reset' | 'appearance' | 'updatesHelp'
+  >('overview');
+  const [showNewHomeForm, setShowNewHomeForm] = useState(false);
+  const [showGuideExpanded, setShowGuideExpanded] = useState(false);
   const [editingHomeId, setEditingHomeId] = useState<string>(activeHome.id);
   const [ssidInput, setSsidInput] = useState('');
   const [newHomeName, setNewHomeName] = useState('');
   const [newHomeWifi, setNewHomeWifi] = useState('');
   const [newHomeAddStarters, setNewHomeAddStarters] = useState(true);
   const [wifiHint, setWifiHint] = useState<string | null>(null);
+
+  const openSettings = (
+    target: 'overview' | 'homes' | 'reset' | 'appearance' | 'updatesHelp' = 'overview',
+    expandNewHome = false
+  ) => {
+    setSettingsView(target);
+    setShowNewHomeForm(expandNewHome);
+    setShowSettingsSheet(true);
+  };
+
+  const closeSettings = () => {
+    setShowSettingsSheet(false);
+    setSettingsView('overview');
+    setShowNewHomeForm(false);
+  };
 
   const nfcInputRef = useRef<HTMLInputElement | null>(null);
   const addInputRef = useRef<HTMLInputElement | null>(null);
@@ -270,7 +297,7 @@ export function MobilePreviewPhone({
 
           <button
             type="button"
-            onClick={() => setShowSettingsSheet(true)}
+            onClick={() => openSettings('overview', false)}
             title={i18n.t('topbar.settings_cd')}
             aria-label={i18n.t('topbar.settings_cd')}
             className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
@@ -303,7 +330,7 @@ export function MobilePreviewPhone({
 
         <button
           type="button"
-          onClick={() => setShowSettingsSheet(true)}
+          onClick={() => openSettings('homes', true)}
           className="inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-dashed border-slate-300 px-2.5 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:border-slate-400 hover:text-slate-900 dark:border-slate-700 dark:text-slate-400 dark:hover:border-slate-600 dark:hover:text-slate-200"
         >
           <Plus className="h-3.5 w-3.5" aria-hidden="true" />
@@ -940,542 +967,811 @@ export function MobilePreviewPhone({
         </div>
       )}
 
-      {/* BottomSheet: Full Settings Menu */}
-      {showSettingsSheet && (
-        <div
-          className="absolute inset-0 z-30 flex items-end bg-slate-950/55 backdrop-blur-xs"
-          onClick={() => setShowSettingsSheet(false)}
-        >
+      {/* BottomSheet: Structured Settings Overview & Submenus */}
+      {showSettingsSheet && (() => {
+        const formatGraceLabel = (minutes: number) =>
+          minutes === 0
+            ? i18n.t('settings.grace_immediate')
+            : minutes === 60
+              ? i18n.t('settings.grace_hour')
+              : i18n.t('settings.grace_minutes', { minutes });
+
+        const totalWifis = homes.reduce((acc, h) => acc + h.wifiSsids.length, 0);
+        const homePart =
+          homes.length === 1
+            ? i18n.t('settings.summary_home_one')
+            : i18n.t('settings.summary_home_many', { count: homes.length });
+        const wifiPart =
+          totalWifis === 0
+            ? i18n.t('settings.summary_wifi_none')
+            : totalWifis === 1
+              ? i18n.t('settings.summary_wifi_one')
+              : i18n.t('settings.summary_wifi_many', { count: totalWifis });
+        const homesSummary = `${homePart} · ${wifiPart}`;
+
+        const resetParts: string[] = [];
+        if (settings.homeWifiResetEnabled) {
+          resetParts.push(
+            i18n.t('settings.summary_reset_wifi', {
+              grace: formatGraceLabel(settings.minAwayMinutesForReset),
+            })
+          );
+        }
+        if (settings.dailyTimeResetEnabled) {
+          resetParts.push(
+            i18n.t('settings.summary_reset_daily', { time: settings.dailyResetTime })
+          );
+        }
+        const resetSummary =
+          resetParts.length > 0 ? resetParts.join(' · ') : i18n.t('settings.summary_reset_off');
+
+        const themeLabel =
+          settings.themeMode === 'system'
+            ? i18n.t('settings.theme_system')
+            : settings.themeMode === 'light'
+              ? i18n.t('settings.theme_light')
+              : i18n.t('settings.theme_dark');
+        const langLabel =
+          settings.languageCode === LANGUAGE_SYSTEM
+            ? i18n.t('settings.language_system', { language: i18n.systemLanguageName })
+            : (i18n.availableLanguages.find((l) => l.code === settings.languageCode)?.nativeName ??
+              i18n.systemLanguageName);
+        const appearanceSummary = `${themeLabel} · ${langLabel}`;
+
+        const highlightUpdates =
+          updateState.status === 'available' ||
+          updateState.status === 'downloading' ||
+          updateState.status === 'readyToInstall';
+        const updatesSummary =
+          updateState.status === 'available'
+            ? i18n.t('settings.summary_updates_available', {
+                version: updateState.release.versionName,
+              })
+            : updateState.status === 'downloading'
+              ? i18n.t('settings.summary_updates_downloading', {
+                  version: updateState.release.versionName,
+                })
+              : updateState.status === 'readyToInstall'
+                ? i18n.t('settings.summary_updates_ready', {
+                    version: updateState.release.versionName,
+                  })
+                : i18n.t('settings.summary_updates_current', { version: installedAppVersion });
+
+        const sheetTitle =
+          settingsView === 'overview'
+            ? i18n.t('settings.title')
+            : settingsView === 'homes'
+              ? i18n.t('settings.cat_homes')
+              : settingsView === 'reset'
+                ? i18n.t('settings.cat_reset')
+                : settingsView === 'appearance'
+                  ? i18n.t('settings.cat_appearance')
+                  : i18n.t('settings.cat_updates_help');
+
+        return (
           <div
-            onClick={(e) => e.stopPropagation()}
-            className="max-h-[92%] w-full overflow-y-auto rounded-t-3xl border-t border-slate-200 bg-white px-5 pb-7 pt-3 shadow-2xl dark:border-slate-700 dark:bg-slate-900"
+            className="absolute inset-0 z-30 flex items-end bg-slate-950/55 backdrop-blur-xs"
+            onClick={closeSettings}
           >
             <div
-              aria-hidden="true"
-              className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-slate-300 dark:bg-slate-700"
-            />
-
-            <div className="flex items-center justify-between gap-3 pb-3">
-              <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-50">
-                {i18n.t('settings.title')}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowSettingsSheet(false)}
-                aria-label={i18n.t('settings.close_cd')}
-                className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <div className="space-y-5 divide-y divide-slate-100 dark:divide-slate-800">
-              {/* 1. Multi-Home & Wi-Fi Manager */}
-              <div className="space-y-3">
-                <div>
-                  <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                    {i18n.t('settings.homes_title')}
-                  </div>
-                  <p className="mt-0.5 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-                    {i18n.t('settings.homes_desc')}
-                  </p>
-                </div>
-
-                {/* Home selector buttons inside Settings */}
-                <div className="flex flex-wrap gap-1.5">
-                  {homes.map((home) => {
-                    const selected = home.id === editingHome.id;
-                    return (
-                      <button
-                        key={home.id}
-                        type="button"
-                        onClick={() => {
-                          setEditingHomeId(home.id);
-                          onSelectHome(home.id);
-                        }}
-                        className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
-                          selected
-                            ? 'border-blue-700 bg-blue-50 text-blue-900 dark:border-blue-500 dark:bg-blue-950/60 dark:text-blue-100'
-                            : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300'
-                        }`}
-                      >
-                        <Home className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>{home.name}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* Selected Home Wi-Fi Editor */}
-                <div className="space-y-2.5 rounded-2xl bg-slate-50 p-3.5 dark:bg-slate-800/70">
-                  <div className="flex items-center justify-between gap-2">
-                    <div>
-                      <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                        {editingHome.name}
-                      </div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                        {editingHome.wifiSsids.length > 0
-                          ? i18n.t('settings.wifi_list_prefix', {
-                              list: editingHome.wifiSsids.join(' · '),
-                            })
-                          : i18n.t('settings.no_wifi_saved')}
-                      </div>
-                    </div>
-                    {homes.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => onDeleteHome(editingHome.id)}
-                        aria-label={i18n.t('settings.delete_home_cd')}
-                        className="flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    )}
-                  </div>
-
-                  {editingHome.wifiSsids.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {editingHome.wifiSsids.map((ssid) => (
-                        <button
-                          key={ssid}
-                          type="button"
-                          onClick={() => onRemoveWifiSsidFromHome(editingHome.id, ssid)}
-                          title={i18n.t('settings.remove_wifi_cd')}
-                          className="inline-flex min-h-[30px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:border-red-300 hover:text-red-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-red-800 dark:hover:text-red-400"
-                        >
-                          <Wifi className="h-3 w-3 text-blue-700 dark:text-blue-400" />
-                          <span>{ssid}</span>
-                          <X className="h-3 w-3 opacity-60" />
-                        </button>
-                      ))}
-                    </div>
-                  )}
-
-                  <input
-                    type="text"
-                    value={ssidInput}
-                    onChange={(e) => setSsidInput(e.target.value)}
-                    placeholder={i18n.t('settings.wifi_input_label', { home: editingHome.name })}
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-                  />
-
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => handleUseCurrentWifi('existing')}
-                      className="flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-                    >
-                      <LocateFixed className="h-3.5 w-3.5 text-blue-700 dark:text-blue-400" />
-                      <span>{i18n.t('settings.wifi_current_btn')}</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!ssidInput.trim()}
-                      onClick={() => {
-                        if (ssidInput.trim()) {
-                          onAddWifiSsidToHome(editingHome.id, ssidInput);
-                          setSsidInput('');
-                        }
-                      }}
-                      className="min-h-[38px] flex-1 rounded-xl bg-blue-700 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-blue-800 disabled:opacity-50 dark:bg-blue-600 dark:hover:bg-blue-500"
-                    >
-                      {i18n.t('settings.wifi_save_btn')}
-                    </button>
-                  </div>
-                </div>
-
-                {/* Add New Home Form */}
-                <div className="space-y-2 rounded-2xl border border-slate-200 p-3.5 dark:border-slate-800">
-                  <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-                    {i18n.t('settings.new_home_title')}
-                  </div>
-                  <input
-                    type="text"
-                    value={newHomeName}
-                    onChange={(e) => setNewHomeName(e.target.value)}
-                    placeholder={i18n.t('settings.new_home_name_label')}
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-                  />
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      value={newHomeWifi}
-                      onChange={(e) => setNewHomeWifi(e.target.value)}
-                      placeholder={i18n.t('settings.new_home_wifi_label')}
-                      className="min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => handleUseCurrentWifi('newHome')}
-                      title={i18n.t('settings.use_current_wifi_cd')}
-                      aria-label={i18n.t('settings.use_current_wifi_cd')}
-                      className="flex min-h-[36px] min-w-[36px] items-center justify-center rounded-xl border border-slate-300 bg-slate-50 text-blue-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-blue-400"
-                    >
-                      <LocateFixed className="h-4 w-4" />
-                    </button>
-                  </div>
-                  <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
-                    <input
-                      type="checkbox"
-                      checked={newHomeAddStarters}
-                      onChange={(e) => setNewHomeAddStarters(e.target.checked)}
-                      className="h-4 w-4 rounded border-slate-300 text-blue-700"
-                    />
-                    <span>{i18n.t('settings.add_starter_items')}</span>
-                  </label>
-                  <button
-                    type="button"
-                    disabled={!newHomeName.trim()}
-                    onClick={() => {
-                      if (newHomeName.trim()) {
-                        onAddHome(newHomeName, newHomeWifi.trim() || null, newHomeAddStarters);
-                        setNewHomeName('');
-                        setNewHomeWifi('');
-                      }
-                    }}
-                    className="flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3 py-2 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-40 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    <span>{i18n.t('settings.add_home_btn')}</span>
-                  </button>
-                </div>
-
-                {wifiHint && (
-                  <p className="text-xs font-medium text-blue-700 dark:text-blue-400">{wifiHint}</p>
-                )}
-              </div>
-
-              {/* 2. Per-Home Wi-Fi Return Reset with Grace Period */}
-              <div className="space-y-3 pt-4">
-                <ToggleSettingRow
-                  label={i18n.t('settings.wifi_reset_title')}
-                  description={i18n.t('settings.wifi_reset_desc')}
-                  checked={settings.homeWifiResetEnabled}
-                  onChange={onToggleHomeWifiReset}
+              onClick={(e) => e.stopPropagation()}
+              className="flex max-h-[90%] w-full flex-col overflow-hidden rounded-t-3xl border-t border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900"
+            >
+              {/* Drag handle + persistent header */}
+              <div className="shrink-0 border-b border-slate-100 px-4 pb-3 pt-3 dark:border-slate-800">
+                <div
+                  aria-hidden="true"
+                  className="mx-auto mb-2.5 h-1.5 w-10 rounded-full bg-slate-300 dark:bg-slate-700"
                 />
 
-                {settings.homeWifiResetEnabled && (
-                  <div className="space-y-2 pt-1">
-                    <div>
-                      <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-                        {i18n.t('settings.grace_period_title')}
-                      </div>
-                      <p className="mt-0.5 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
-                        {i18n.t('settings.grace_period_desc')}
-                      </p>
-                    </div>
+                <div className="flex items-center gap-1.5">
+                  {settingsView !== 'overview' && (
+                    <button
+                      type="button"
+                      onClick={() => setSettingsView('overview')}
+                      aria-label={i18n.t('settings.back_cd')}
+                      className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
+                    >
+                      <ArrowLeft className="h-5 w-5" />
+                    </button>
+                  )}
 
-                    <div className="flex flex-wrap gap-1.5">
-                      {MIN_AWAY_PRESETS.map((minutes) => {
-                        const active = settings.minAwayMinutesForReset === minutes;
-                        const label =
-                          minutes === 0
-                            ? i18n.t('settings.grace_immediate')
-                            : minutes === 60
-                              ? i18n.t('settings.grace_hour')
-                              : i18n.t('settings.grace_minutes', { minutes });
+                  <h3
+                    className={`min-w-0 flex-1 truncate text-lg font-semibold text-slate-900 dark:text-slate-50 ${
+                      settingsView === 'overview' ? 'pl-1.5' : ''
+                    }`}
+                  >
+                    {sheetTitle}
+                  </h3>
+
+                  <button
+                    type="button"
+                    onClick={closeSettings}
+                    aria-label={i18n.t('settings.close_cd')}
+                    className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
+                  >
+                    <X className="h-5 w-5" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Scrollable Submenu Content */}
+              <div className="flex-1 overflow-y-auto px-5 pb-7 pt-3">
+                {settingsView === 'overview' && (
+                  <div className="space-y-4">
+                    <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                      {(
+                        [
+                          {
+                            id: 'homes',
+                            icon: Home,
+                            title: i18n.t('settings.cat_homes'),
+                            subtitle: homesSummary,
+                            highlight: false,
+                          },
+                          {
+                            id: 'reset',
+                            icon: Clock,
+                            title: i18n.t('settings.cat_reset'),
+                            subtitle: resetSummary,
+                            highlight: false,
+                          },
+                          {
+                            id: 'appearance',
+                            icon: Palette,
+                            title: i18n.t('settings.cat_appearance'),
+                            subtitle: appearanceSummary,
+                            highlight: false,
+                          },
+                          {
+                            id: 'updatesHelp',
+                            icon: HelpCircle,
+                            title: i18n.t('settings.cat_updates_help'),
+                            subtitle: updatesSummary,
+                            highlight: highlightUpdates,
+                          },
+                        ] as const
+                      ).map((cat) => {
+                        const CatIcon = cat.icon;
                         return (
                           <button
-                            key={minutes}
+                            key={cat.id}
                             type="button"
-                            onClick={() => onSelectMinAwayMinutes(minutes)}
-                            className={`min-h-[34px] rounded-lg border px-2.5 py-1 text-xs font-medium tabular-nums transition-colors ${
-                              active
-                                ? 'border-blue-700 bg-blue-50 text-blue-900 dark:border-blue-500 dark:bg-blue-950/60 dark:text-blue-100'
-                                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300'
-                            }`}
+                            onClick={() => setSettingsView(cat.id)}
+                            className="flex min-h-[64px] w-full items-center gap-3.5 py-2.5 text-left transition-colors hover:bg-slate-50/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:hover:bg-slate-800/50"
                           >
-                            {label}
+                            <div
+                              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+                                cat.highlight
+                                  ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/70 dark:text-blue-400'
+                                  : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                              }`}
+                            >
+                              <CatIcon className="h-4.5 w-4.5" aria-hidden="true" />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
+                                {cat.title}
+                              </div>
+                              <div
+                                className={`mt-0.5 truncate text-xs tabular-nums ${
+                                  cat.highlight
+                                    ? 'font-medium text-blue-700 dark:text-blue-400'
+                                    : 'text-slate-500 dark:text-slate-400'
+                                }`}
+                              >
+                                {cat.subtitle}
+                              </div>
+                            </div>
+                            <ChevronRight
+                              className="h-4.5 w-4.5 shrink-0 text-slate-400 dark:text-slate-500"
+                              aria-hidden="true"
+                            />
                           </button>
                         );
                       })}
                     </div>
-                  </div>
-                )}
-              </div>
 
-              {/* 3. Daily Fixed Time Reset */}
-              <div className="space-y-3 pt-4">
-                <ToggleSettingRow
-                  label={i18n.t('settings.daily_reset_title')}
-                  description={i18n.t('settings.daily_reset_desc')}
-                  checked={settings.dailyTimeResetEnabled}
-                  onChange={(enabled) => onUpdateDailyTimeReset(enabled)}
-                />
-
-                {settings.dailyTimeResetEnabled && (
-                  <div className="flex items-center justify-between gap-3">
-                    <label
-                      htmlFor="daily-reset-time"
-                      className="text-xs font-medium text-slate-700 dark:text-slate-300"
-                    >
-                      {i18n.t('settings.daily_time_label')}
-                    </label>
-                    <input
-                      id="daily-reset-time"
-                      type="time"
-                      value={settings.dailyResetTime}
-                      onChange={(e) => {
-                        if (e.target.value) {
-                          onUpdateDailyTimeReset(true, e.target.value);
-                        }
-                      }}
-                      className="min-h-[40px] rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-mono text-sm text-slate-900 tabular-nums focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-                    />
-                  </div>
-                )}
-              </div>
-
-              {/* 4. Dark Mode / Appearance */}
-              <div className="space-y-2.5 pt-4">
-                <div>
-                  <div className="text-sm font-medium text-slate-900 dark:text-slate-100">
-                    {i18n.t('settings.theme_title')}
-                  </div>
-                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                    {i18n.t('settings.theme_desc')}
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
-                  {(
-                    [
-                      { id: 'system', label: i18n.t('settings.theme_system') },
-                      { id: 'light', label: i18n.t('settings.theme_light') },
-                      { id: 'dark', label: i18n.t('settings.theme_dark') },
-                    ] as { id: AppThemeMode; label: string }[]
-                  ).map((option) => {
-                    const active = settings.themeMode === option.id;
-                    return (
-                      <button
-                        key={option.id}
-                        type="button"
-                        onClick={() => onSelectThemeMode(option.id)}
-                        className={`min-h-[36px] rounded-lg text-xs font-medium transition-colors ${
-                          active
-                            ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-950 dark:text-white'
-                            : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
-                        }`}
-                      >
-                        {option.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* 5. Language Switcher (System + all locales/*.json) */}
-              <div className="space-y-2.5 pt-4">
-                <div>
-                  <div className="text-sm font-medium text-slate-900 dark:text-slate-100">
-                    {i18n.t('settings.language_title')}
-                  </div>
-                  <p className="mt-0.5 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-                    {i18n.t('settings.language_desc')}
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => onSelectLanguage(LANGUAGE_SYSTEM)}
-                    className={`min-h-[40px] whitespace-nowrap rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors ${
-                      settings.languageCode === LANGUAGE_SYSTEM
-                        ? 'border-blue-700 bg-blue-50 text-blue-900 dark:border-blue-500 dark:bg-blue-950/60 dark:text-blue-100'
-                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300'
-                    }`}
-                  >
-                    {i18n.t('settings.language_system', { language: i18n.systemLanguageName })}
-                  </button>
-
-                  {i18n.availableLanguages.map((lang) => {
-                    const active = settings.languageCode === lang.code;
-                    return (
-                      <button
-                        key={lang.code}
-                        type="button"
-                        onClick={() => onSelectLanguage(lang.code)}
-                        className={`min-h-[40px] whitespace-nowrap rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors ${
-                          active
-                            ? 'border-blue-700 bg-blue-50 text-blue-900 dark:border-blue-500 dark:bg-blue-950/60 dark:text-blue-100'
-                            : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300'
-                        }`}
-                      >
-                        {lang.nativeName}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* 6. Short In-App Guide & Tutorial Replay */}
-              <div className="space-y-2.5 pt-4">
-                <div className="flex items-center gap-1.5 text-sm font-medium text-slate-900 dark:text-slate-100">
-                  <BookOpen className="h-4 w-4 text-slate-500" aria-hidden="true" />
-                  <span>{i18n.t('settings.guide_title')}</span>
-                </div>
-                <ul className="space-y-1 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
-                  {i18n
-                    .t('settings.guide_bullets')
-                    .split('\n')
-                    .map((line, index) => (
-                      <li key={index}>{line}</li>
-                    ))}
-                </ul>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowSettingsSheet(false);
-                    onOpenTutorial();
-                  }}
-                  className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-800 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800"
-                >
-                  <BookOpen className="h-3.5 w-3.5 text-blue-700 dark:text-blue-400" />
-                  <span>{i18n.t('settings.replay_tutorial_btn')}</span>
-                </button>
-              </div>
-
-              {/* 7. App-Updates (GitHub Releases) */}
-              <div className="space-y-3 pt-4">
-                <div>
-                  <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                    {i18n.t('settings.updates_title')}
-                  </div>
-                  <p className="mt-0.5 text-xs text-slate-500 tabular-nums dark:text-slate-400">
-                    {i18n.t('settings.updates_installed_version', {
-                      version: installedAppVersion,
-                      lastCheck: settings.lastUpdateCheckTimestamp
-                        ? i18n.formatUpdateCheckTime(settings.lastUpdateCheckTimestamp)
-                        : i18n.t('settings.updates_never_checked'),
-                    })}
-                  </p>
-                </div>
-
-                <ToggleSettingRow
-                  label={i18n.t('settings.updates_auto_title')}
-                  description={i18n.t('settings.updates_auto_desc')}
-                  checked={settings.autoUpdateCheckEnabled}
-                  onChange={onToggleAutoUpdateCheck}
-                />
-
-                {updateState.status === 'checking' && (
-                  <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-700 dark:text-blue-400" />
-                    <span>{i18n.t('settings.updates_checking')}</span>
+                    <p className="text-[11px] text-slate-400 tabular-nums dark:text-slate-500">
+                      {i18n.t('settings.version_footer', { version: installedAppVersion })}
+                    </p>
                   </div>
                 )}
 
-                {updateState.status === 'upToDate' && (
-                  <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
-                    {i18n.t('settings.updates_up_to_date', {
-                      version: updateState.currentVersion,
-                    })}
-                  </p>
-                )}
+                {settingsView === 'homes' && (
+                  <div className="space-y-4">
+                    <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+                      {i18n.t('settings.homes_desc')}
+                    </p>
 
-                {updateState.status === 'available' && (
-                  <div className="space-y-2 rounded-2xl border border-blue-200 bg-blue-50/70 p-3 dark:border-blue-800 dark:bg-blue-950/40">
-                    <div className="text-xs font-semibold text-blue-950 dark:text-blue-100">
-                      {i18n.t('settings.updates_available_title', {
-                        version: updateState.release.versionName,
+                    {/* Home selector buttons */}
+                    <div className="flex flex-wrap gap-1.5">
+                      {homes.map((home) => {
+                        const selected = home.id === editingHome.id;
+                        return (
+                          <button
+                            key={home.id}
+                            type="button"
+                            onClick={() => {
+                              setEditingHomeId(home.id);
+                              onSelectHome(home.id);
+                            }}
+                            className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
+                              selected
+                                ? 'border-blue-700 bg-blue-50 text-blue-900 dark:border-blue-500 dark:bg-blue-950/60 dark:text-blue-100'
+                                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300'
+                            }`}
+                          >
+                            <Home className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>{home.name}</span>
+                          </button>
+                        );
                       })}
                     </div>
-                    <p className="text-[11px] leading-relaxed text-blue-900/80 dark:text-blue-200/80">
-                      {updateState.release.releaseNotes}
-                    </p>
-                    <div className="flex gap-2">
+
+                    {/* Selected Home Wi-Fi Editor */}
+                    <div className="space-y-2.5 rounded-2xl bg-slate-50 p-3.5 dark:bg-slate-800/70">
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                            {editingHome.name}
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                            {editingHome.wifiSsids.length > 0
+                              ? i18n.t('settings.wifi_list_prefix', {
+                                  list: editingHome.wifiSsids.join(' · '),
+                                })
+                              : i18n.t('settings.no_wifi_saved')}
+                          </div>
+                        </div>
+                        {homes.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => onDeleteHome(editingHome.id)}
+                            aria-label={i18n.t('settings.delete_home_cd')}
+                            className="flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        )}
+                      </div>
+
+                      {editingHome.wifiSsids.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {editingHome.wifiSsids.map((ssid) => (
+                            <button
+                              key={ssid}
+                              type="button"
+                              onClick={() => onRemoveWifiSsidFromHome(editingHome.id, ssid)}
+                              title={i18n.t('settings.remove_wifi_cd')}
+                              className="inline-flex min-h-[30px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:border-red-300 hover:text-red-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-red-800 dark:hover:text-red-400"
+                            >
+                              <Wifi className="h-3 w-3 text-blue-700 dark:text-blue-400" />
+                              <span>{ssid}</span>
+                              <X className="h-3 w-3 opacity-60" />
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      <input
+                        type="text"
+                        value={ssidInput}
+                        onChange={(e) => setSsidInput(e.target.value)}
+                        placeholder={i18n.t('settings.wifi_input_label', {
+                          home: editingHome.name,
+                        })}
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                      />
+
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleUseCurrentWifi('existing')}
+                          className="flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                        >
+                          <LocateFixed className="h-3.5 w-3.5 text-blue-700 dark:text-blue-400" />
+                          <span>{i18n.t('settings.wifi_current_btn')}</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!ssidInput.trim()}
+                          onClick={() => {
+                            if (ssidInput.trim()) {
+                              onAddWifiSsidToHome(editingHome.id, ssidInput);
+                              setSsidInput('');
+                            }
+                          }}
+                          className="min-h-[38px] flex-1 rounded-xl bg-blue-700 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-blue-800 disabled:opacity-50 dark:bg-blue-600 dark:hover:bg-blue-500"
+                        >
+                          {i18n.t('settings.wifi_save_btn')}
+                        </button>
+                      </div>
+                    </div>
+
+                    {wifiHint && (
+                      <p className="text-xs font-medium text-blue-700 dark:text-blue-400">
+                        {wifiHint}
+                      </p>
+                    )}
+
+                    {/* Collapsible Add New Home Form */}
+                    <div className="border-t border-slate-100 pt-3 dark:border-slate-800">
+                      {!showNewHomeForm ? (
+                        <button
+                          type="button"
+                          onClick={() => setShowNewHomeForm(true)}
+                          className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-800 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800"
+                        >
+                          <Plus className="h-4 w-4 text-blue-700 dark:text-blue-400" />
+                          <span>{i18n.t('settings.show_new_home_btn')}</span>
+                        </button>
+                      ) : (
+                        <div className="space-y-2.5 rounded-2xl border border-slate-200 bg-slate-50/60 p-3.5 dark:border-slate-800 dark:bg-slate-800/40">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                              {i18n.t('settings.new_home_title')}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setShowNewHomeForm(false)}
+                              className="min-h-[32px] rounded-lg px-2 text-xs font-medium text-slate-500 hover:bg-slate-200/70 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-slate-200"
+                            >
+                              {i18n.t('dialog.cancel')}
+                            </button>
+                          </div>
+
+                          <input
+                            type="text"
+                            value={newHomeName}
+                            onChange={(e) => setNewHomeName(e.target.value)}
+                            placeholder={i18n.t('settings.new_home_name_label')}
+                            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                          />
+                          <div className="flex gap-2">
+                            <input
+                              type="text"
+                              value={newHomeWifi}
+                              onChange={(e) => setNewHomeWifi(e.target.value)}
+                              placeholder={i18n.t('settings.new_home_wifi_label')}
+                              className="min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => handleUseCurrentWifi('newHome')}
+                              title={i18n.t('settings.use_current_wifi_cd')}
+                              aria-label={i18n.t('settings.use_current_wifi_cd')}
+                              className="flex min-h-[36px] min-w-[36px] items-center justify-center rounded-xl border border-slate-300 bg-white text-blue-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-blue-400"
+                            >
+                              <LocateFixed className="h-4 w-4" />
+                            </button>
+                          </div>
+                          <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
+                            <input
+                              type="checkbox"
+                              checked={newHomeAddStarters}
+                              onChange={(e) => setNewHomeAddStarters(e.target.checked)}
+                              className="h-4 w-4 rounded border-slate-300 text-blue-700"
+                            />
+                            <span>{i18n.t('settings.add_starter_items')}</span>
+                          </label>
+                          <button
+                            type="button"
+                            disabled={!newHomeName.trim()}
+                            onClick={() => {
+                              if (newHomeName.trim()) {
+                                onAddHome(
+                                  newHomeName,
+                                  newHomeWifi.trim() || null,
+                                  newHomeAddStarters
+                                );
+                                setNewHomeName('');
+                                setNewHomeWifi('');
+                                setShowNewHomeForm(false);
+                              }
+                            }}
+                            className="flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl bg-blue-700 px-3 py-2 text-xs font-medium text-white hover:bg-blue-800 disabled:opacity-40 dark:bg-blue-600 dark:hover:bg-blue-500"
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                            <span>{i18n.t('settings.add_home_btn')}</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {settingsView === 'reset' && (
+                  <div className="space-y-4 divide-y divide-slate-100 dark:divide-slate-800">
+                    {/* Wi-Fi Return Reset + Grace Period + Location note */}
+                    <div className="space-y-3">
+                      <ToggleSettingRow
+                        label={i18n.t('settings.wifi_reset_title')}
+                        description={i18n.t('settings.wifi_reset_desc')}
+                        checked={settings.homeWifiResetEnabled}
+                        onChange={onToggleHomeWifiReset}
+                      />
+
+                      {settings.homeWifiResetEnabled && (
+                        <div className="space-y-2 pt-1">
+                          <div>
+                            <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                              {i18n.t('settings.grace_period_title')}
+                            </div>
+                            <p className="mt-0.5 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                              {i18n.t('settings.grace_period_desc')}
+                            </p>
+                          </div>
+
+                          <div className="flex flex-wrap gap-1.5">
+                            {MIN_AWAY_PRESETS.map((minutes) => {
+                              const active = settings.minAwayMinutesForReset === minutes;
+                              return (
+                                <button
+                                  key={minutes}
+                                  type="button"
+                                  onClick={() => onSelectMinAwayMinutes(minutes)}
+                                  className={`min-h-[36px] rounded-lg border px-2.5 py-1 text-xs font-medium tabular-nums transition-colors ${
+                                    active
+                                      ? 'border-blue-700 bg-blue-50 text-blue-900 dark:border-blue-500 dark:bg-blue-950/60 dark:text-blue-100'
+                                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300'
+                                  }`}
+                                >
+                                  {formatGraceLabel(minutes)}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                        {i18n.t('settings.location_note')}
+                      </p>
+
+                      {permissions.fineLocationGranted && !permissions.backgroundLocationGranted && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdatePermissions({
+                              ...permissions,
+                              backgroundLocationGranted: true,
+                            })
+                          }
+                          className="flex min-h-[40px] w-full items-center justify-center rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-blue-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-blue-400 dark:hover:bg-slate-800"
+                        >
+                          {i18n.t('settings.bg_location_btn')}
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Daily Fixed-Time Reset */}
+                    <div className="space-y-3 pt-4">
+                      <ToggleSettingRow
+                        label={i18n.t('settings.daily_reset_title')}
+                        description={i18n.t('settings.daily_reset_desc')}
+                        checked={settings.dailyTimeResetEnabled}
+                        onChange={(enabled) => onUpdateDailyTimeReset(enabled)}
+                      />
+
+                      {settings.dailyTimeResetEnabled && (
+                        <div className="flex items-center justify-between gap-3">
+                          <label
+                            htmlFor="daily-reset-time"
+                            className="text-xs font-medium text-slate-700 dark:text-slate-300"
+                          >
+                            {i18n.t('settings.daily_time_label')}
+                          </label>
+                          <input
+                            id="daily-reset-time"
+                            type="time"
+                            value={settings.dailyResetTime}
+                            onChange={(e) => {
+                              if (e.target.value) {
+                                onUpdateDailyTimeReset(true, e.target.value);
+                              }
+                            }}
+                            className="min-h-[40px] rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-mono text-sm text-slate-900 tabular-nums focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {settingsView === 'appearance' && (
+                  <div className="space-y-5 divide-y divide-slate-100 dark:divide-slate-800">
+                    {/* Appearance / Theme */}
+                    <div className="space-y-2.5">
+                      <div>
+                        <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                          {i18n.t('settings.theme_title')}
+                        </div>
+                        <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                          {i18n.t('settings.theme_desc')}
+                        </p>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
+                        {(
+                          [
+                            { id: 'system', label: i18n.t('settings.theme_system') },
+                            { id: 'light', label: i18n.t('settings.theme_light') },
+                            { id: 'dark', label: i18n.t('settings.theme_dark') },
+                          ] as { id: AppThemeMode; label: string }[]
+                        ).map((option) => {
+                          const active = settings.themeMode === option.id;
+                          return (
+                            <button
+                              key={option.id}
+                              type="button"
+                              onClick={() => onSelectThemeMode(option.id)}
+                              className={`min-h-[38px] rounded-lg text-xs font-medium transition-colors ${
+                                active
+                                  ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-950 dark:text-white'
+                                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+                              }`}
+                            >
+                              {option.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Language Switcher */}
+                    <div className="space-y-2.5 pt-4">
+                      <div>
+                        <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                          {i18n.t('settings.language_title')}
+                        </div>
+                        <p className="mt-0.5 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+                          {i18n.t('settings.language_desc')}
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => onSelectLanguage(LANGUAGE_SYSTEM)}
+                          className={`min-h-[40px] whitespace-nowrap rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors ${
+                            settings.languageCode === LANGUAGE_SYSTEM
+                              ? 'border-blue-700 bg-blue-50 text-blue-900 dark:border-blue-500 dark:bg-blue-950/60 dark:text-blue-100'
+                              : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300'
+                          }`}
+                        >
+                          {i18n.t('settings.language_system', {
+                            language: i18n.systemLanguageName,
+                          })}
+                        </button>
+
+                        {i18n.availableLanguages.map((lang) => {
+                          const active = settings.languageCode === lang.code;
+                          return (
+                            <button
+                              key={lang.code}
+                              type="button"
+                              onClick={() => onSelectLanguage(lang.code)}
+                              className={`min-h-[40px] whitespace-nowrap rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors ${
+                                active
+                                  ? 'border-blue-700 bg-blue-50 text-blue-900 dark:border-blue-500 dark:bg-blue-950/60 dark:text-blue-100'
+                                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300'
+                              }`}
+                            >
+                              {lang.nativeName}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {settingsView === 'updatesHelp' && (
+                  <div className="space-y-5 divide-y divide-slate-100 dark:divide-slate-800">
+                    {/* App Updates (GitHub Releases) */}
+                    <div className="space-y-3">
+                      <div>
+                        <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                          {i18n.t('settings.updates_title')}
+                        </div>
+                        <p className="mt-0.5 text-xs text-slate-500 tabular-nums dark:text-slate-400">
+                          {i18n.t('settings.updates_installed_version', {
+                            version: installedAppVersion,
+                            lastCheck: settings.lastUpdateCheckTimestamp
+                              ? i18n.formatUpdateCheckTime(settings.lastUpdateCheckTimestamp)
+                              : i18n.t('settings.updates_never_checked'),
+                          })}
+                        </p>
+                      </div>
+
+                      <ToggleSettingRow
+                        label={i18n.t('settings.updates_auto_title')}
+                        description={i18n.t('settings.updates_auto_desc')}
+                        checked={settings.autoUpdateCheckEnabled}
+                        onChange={onToggleAutoUpdateCheck}
+                      />
+
+                      {updateState.status === 'checking' && (
+                        <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+                          <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-700 dark:text-blue-400" />
+                          <span>{i18n.t('settings.updates_checking')}</span>
+                        </div>
+                      )}
+
+                      {updateState.status === 'upToDate' && (
+                        <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                          {i18n.t('settings.updates_up_to_date', {
+                            version: updateState.currentVersion,
+                          })}
+                        </p>
+                      )}
+
+                      {updateState.status === 'available' && (
+                        <div className="space-y-2 rounded-2xl border border-blue-200 bg-blue-50/70 p-3 dark:border-blue-800 dark:bg-blue-950/40">
+                          <div className="text-xs font-semibold text-blue-950 dark:text-blue-100">
+                            {i18n.t('settings.updates_available_title', {
+                              version: updateState.release.versionName,
+                            })}
+                          </div>
+                          <p className="text-[11px] leading-relaxed text-blue-900/80 dark:text-blue-200/80">
+                            {updateState.release.releaseNotes}
+                          </p>
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              onClick={() => onDownloadUpdate(updateState.release)}
+                              className="flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-blue-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
+                            >
+                              <Download className="h-3.5 w-3.5" />
+                              <span>{i18n.t('settings.updates_download_apk_btn')}</span>
+                            </button>
+                            <a
+                              href={updateState.release.htmlUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="flex min-h-[38px] items-center justify-center rounded-xl border border-blue-300 bg-white px-3 py-1.5 text-xs font-medium text-blue-900 hover:bg-blue-50 dark:border-blue-700 dark:bg-slate-900 dark:text-blue-100"
+                            >
+                              {i18n.t('settings.updates_github_btn')}
+                            </a>
+                          </div>
+                        </div>
+                      )}
+
+                      {updateState.status === 'downloading' && (
+                        <div className="space-y-2">
+                          <div className="text-xs text-slate-700 tabular-nums dark:text-slate-300">
+                            {i18n.t('settings.updates_downloading', {
+                              version: updateState.release.versionName,
+                              percent: `${updateState.progressPercent} %`,
+                              size: `${formatMb(updateState.downloadedBytes)} / ${formatMb(updateState.totalBytes)}`,
+                            })}
+                          </div>
+                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
+                            <div
+                              className="h-full rounded-full bg-blue-700 transition-all duration-150 dark:bg-blue-400"
+                              style={{ width: `${updateState.progressPercent}%` }}
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={onCancelUpdateDownload}
+                            className="flex min-h-[38px] w-full items-center justify-center rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                          >
+                            {i18n.t('settings.updates_cancel_download')}
+                          </button>
+                        </div>
+                      )}
+
+                      {updateState.status === 'readyToInstall' && (
+                        <button
+                          type="button"
+                          onClick={onInstallUpdate}
+                          className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl bg-blue-700 px-3.5 py-2 text-xs font-medium text-white hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          <span>
+                            {i18n.t('settings.updates_install_version', {
+                              version: updateState.release.versionName,
+                            })}
+                          </span>
+                        </button>
+                      )}
+
+                      {updateState.status === 'error' && (
+                        <p className="text-xs text-red-600 dark:text-red-400">
+                          {updateState.message}
+                        </p>
+                      )}
+
+                      {updateState.status !== 'downloading' &&
+                        updateState.status !== 'checking' && (
+                          <button
+                            type="button"
+                            onClick={onCheckForUpdates}
+                            className="flex min-h-[40px] w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800"
+                          >
+                            <RefreshCw className="h-3.5 w-3.5 text-blue-700 dark:text-blue-400" />
+                            <span>{i18n.t('settings.updates_check_btn')}</span>
+                          </button>
+                        )}
+                    </div>
+
+                    {/* Collapsible Quick Guide + Replay Tutorial */}
+                    <div className="space-y-3 pt-4">
                       <button
                         type="button"
-                        onClick={() => onDownloadUpdate(updateState.release)}
-                        className="flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-blue-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
+                        onClick={() => setShowGuideExpanded((prev) => !prev)}
+                        className="flex min-h-[44px] w-full items-center justify-between gap-2 text-left"
                       >
-                        <Download className="h-3.5 w-3.5" />
-                        <span>{i18n.t('settings.updates_download_apk_btn')}</span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5 text-sm font-semibold text-slate-900 dark:text-slate-100">
+                            <BookOpen className="h-4 w-4 text-slate-500" aria-hidden="true" />
+                            <span>{i18n.t('settings.guide_title')}</span>
+                          </div>
+                          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                            {i18n.t('settings.guide_subtitle')}
+                          </p>
+                        </div>
+                        {showGuideExpanded ? (
+                          <ChevronUp
+                            className="h-4.5 w-4.5 shrink-0 text-slate-400"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <ChevronDown
+                            className="h-4.5 w-4.5 shrink-0 text-slate-400"
+                            aria-hidden="true"
+                          />
+                        )}
                       </button>
+
+                      {showGuideExpanded && (
+                        <ul className="space-y-1.5 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+                          {i18n
+                            .t('settings.guide_bullets')
+                            .split('\n')
+                            .map((line, index) => (
+                              <li key={index}>{line}</li>
+                            ))}
+                        </ul>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          closeSettings();
+                          onOpenTutorial();
+                        }}
+                        className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-800 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800"
+                      >
+                        <BookOpen className="h-3.5 w-3.5 text-blue-700 dark:text-blue-400" />
+                        <span>{i18n.t('settings.replay_tutorial_btn')}</span>
+                      </button>
+                    </div>
+
+                    {/* GitHub Link & Version */}
+                    <div className="space-y-2 pt-4">
                       <a
-                        href={updateState.release.htmlUrl}
+                        href={GITHUB_URL}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="flex min-h-[38px] items-center justify-center rounded-xl border border-blue-300 bg-white px-3 py-1.5 text-xs font-medium text-blue-900 hover:bg-blue-50 dark:border-blue-700 dark:bg-slate-900 dark:text-blue-100"
+                        className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-slate-50 px-4 py-2 text-xs font-medium text-slate-800 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
                       >
-                        {i18n.t('settings.updates_github_btn')}
+                        <span>GitHub: raphuchur/LeavingCheck</span>
+                        <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                       </a>
+                      <p className="text-[11px] text-slate-400 tabular-nums dark:text-slate-500">
+                        {i18n.t('settings.version_footer', { version: installedAppVersion })}
+                      </p>
                     </div>
                   </div>
                 )}
-
-                {updateState.status === 'downloading' && (
-                  <div className="space-y-2">
-                    <div className="text-xs text-slate-700 tabular-nums dark:text-slate-300">
-                      {i18n.t('settings.updates_downloading', {
-                        version: updateState.release.versionName,
-                        percent: `${updateState.progressPercent} %`,
-                        size: `${formatMb(updateState.downloadedBytes)} / ${formatMb(updateState.totalBytes)}`,
-                      })}
-                    </div>
-                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
-                      <div
-                        className="h-full rounded-full bg-blue-700 transition-all duration-150 dark:bg-blue-400"
-                        style={{ width: `${updateState.progressPercent}%` }}
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      onClick={onCancelUpdateDownload}
-                      className="flex min-h-[38px] w-full items-center justify-center rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-                    >
-                      {i18n.t('settings.updates_cancel_download')}
-                    </button>
-                  </div>
-                )}
-
-                {updateState.status === 'readyToInstall' && (
-                  <button
-                    type="button"
-                    onClick={onInstallUpdate}
-                    className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl bg-blue-700 px-3.5 py-2 text-xs font-medium text-white hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                    <span>
-                      {i18n.t('settings.updates_install_version', {
-                        version: updateState.release.versionName,
-                      })}
-                    </span>
-                  </button>
-                )}
-
-                {updateState.status === 'error' && (
-                  <p className="text-xs text-red-600 dark:text-red-400">{updateState.message}</p>
-                )}
-
-                {updateState.status !== 'downloading' && updateState.status !== 'checking' && (
-                  <button
-                    type="button"
-                    onClick={onCheckForUpdates}
-                    className="flex min-h-[40px] w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800"
-                  >
-                    <RefreshCw className="h-3.5 w-3.5 text-blue-700 dark:text-blue-400" />
-                    <span>{i18n.t('settings.updates_check_btn')}</span>
-                  </button>
-                )}
-              </div>
-
-              {/* 8. GitHub Link */}
-              <div className="space-y-2 pt-4">
-                <a
-                  href={GITHUB_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-slate-50 px-4 py-2 text-xs font-medium text-slate-800 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
-                >
-                  <span>GitHub: raphuchur/LeavingCheck</span>
-                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                </a>
               </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Modal: Compact 5-Step Onboarding Tutorial (only triggered via button in Web preview; auto-opens on first launch in Android app) */}
       {showTutorial && (() => {

@@ -388,7 +388,7 @@ export function HardwareTestBench({
             className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-800 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
           >
             <RefreshCw className="h-3.5 w-3.5" />
-            <span>WorkManager (15 Min.)</span>
+            <span>Hintergrund-Check (15 Min.)</span>
           </button>
         </div>
 
@@ -406,7 +406,7 @@ export function HardwareTestBench({
               }
               className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
             />
-            <span>Standort (ACCESS_FINE_LOCATION)</span>
+            <span>Standort (WLAN-Erkennung)</span>
           </label>
 
           <label className="inline-flex cursor-pointer items-center gap-2">
@@ -421,7 +421,7 @@ export function HardwareTestBench({
               }
               className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
             />
-            <span>Hintergrund-Standort (WorkManager)</span>
+            <span>Hintergrund-Standort (autom. WLAN-Reset)</span>
           </label>
         </div>
       </section>

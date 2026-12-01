@@ -43,6 +43,7 @@ import com.leavingcheck.app.ui.components.HomeSelectorBar
 import com.leavingcheck.app.ui.components.NewNfcTagNameDialog
 import com.leavingcheck.app.ui.components.OnboardingTutorialDialog
 import com.leavingcheck.app.ui.components.SettingsBottomSheet
+import com.leavingcheck.app.ui.components.SettingsDestination
 import com.leavingcheck.app.ui.components.StatusSummaryCard
 import com.leavingcheck.app.ui.components.UpdateBannerCard
 import com.leavingcheck.app.viewmodel.LeavingCheckViewModel
@@ -67,6 +68,8 @@ fun MainScreen(viewModel: LeavingCheckViewModel) {
     var showAddForNfcDialog by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<CheckItem?>(null) }
     var showSettingsSheet by remember { mutableStateOf(false) }
+    var settingsStartDestination by remember { mutableStateOf(SettingsDestination.OVERVIEW) }
+    var settingsExpandNewHome by remember { mutableStateOf(false) }
 
     LaunchedEffect(uiState.isLoaded) {
         if (uiState.isLoaded) {
@@ -114,7 +117,13 @@ fun MainScreen(viewModel: LeavingCheckViewModel) {
                             )
                         }
                     }
-                    IconButton(onClick = { showSettingsSheet = true }) {
+                    IconButton(
+                        onClick = {
+                            settingsStartDestination = SettingsDestination.OVERVIEW
+                            settingsExpandNewHome = false
+                            showSettingsSheet = true
+                        }
+                    ) {
                         Icon(
                             imageVector = Icons.Rounded.Settings,
                             contentDescription = strings["topbar.settings_cd"]
@@ -173,7 +182,11 @@ fun MainScreen(viewModel: LeavingCheckViewModel) {
                 homes = uiState.homes,
                 activeHomeId = uiState.activeHome.id,
                 onSelectHome = viewModel::onSelectHome,
-                onManageHomesClick = { showSettingsSheet = true }
+                onManageHomesClick = {
+                    settingsStartDestination = SettingsDestination.HOMES
+                    settingsExpandNewHome = true
+                    showSettingsSheet = true
+                }
             )
 
             when (activeDestination) {
@@ -289,6 +302,8 @@ fun MainScreen(viewModel: LeavingCheckViewModel) {
             activeHomeId = uiState.activeHome.id,
             settings = uiState.settings,
             updateStatus = uiState.updateStatus,
+            initialDestination = settingsStartDestination,
+            initialExpandNewHome = settingsExpandNewHome,
             onSelectHome = viewModel::onSelectHome,
             onAddHome = viewModel::onAddHome,
             onDeleteHome = viewModel::onDeleteHome,

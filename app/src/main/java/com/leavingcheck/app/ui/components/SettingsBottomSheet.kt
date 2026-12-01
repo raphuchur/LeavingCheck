@@ -4,9 +4,21 @@ import android.Manifest
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -14,21 +26,29 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.InstallMobile
 import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Button
@@ -57,6 +77,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,6 +87,7 @@ import com.leavingcheck.app.BuildConfig
 import com.leavingcheck.app.data.AppSettingsState
 import com.leavingcheck.app.data.AppThemeMode
 import com.leavingcheck.app.data.HomeProfile
+import com.leavingcheck.app.i18n.AppStrings
 import com.leavingcheck.app.i18n.LANGUAGE_SYSTEM
 import com.leavingcheck.app.i18n.LanguageOption
 import com.leavingcheck.app.i18n.LocalAppStrings
@@ -77,6 +100,14 @@ private const val GITHUB_REPO_URL = "https://github.com/raphuchur/LeavingCheck"
 private val MIN_AWAY_PRESETS = listOf(0, 5, 10, 15, 30, 60)
 private val DAILY_TIME_PRESETS = listOf("00:00", "03:00", "04:00", "06:00", "23:00")
 
+enum class SettingsDestination {
+    OVERVIEW,
+    HOMES,
+    AUTO_RESET,
+    APPEARANCE,
+    UPDATES_HELP
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsBottomSheet(
@@ -84,6 +115,8 @@ fun SettingsBottomSheet(
     activeHomeId: String,
     settings: AppSettingsState,
     updateStatus: AppUpdateStatus,
+    initialDestination: SettingsDestination = SettingsDestination.OVERVIEW,
+    initialExpandNewHome: Boolean = false,
     onSelectHome: (String) -> Unit,
     onAddHome: (name: String, initialSsid: String?, addStarterItems: Boolean) -> Unit,
     onDeleteHome: (String) -> Unit,
@@ -106,6 +139,11 @@ fun SettingsBottomSheet(
 ) {
     val context = LocalContext.current
     val strings = LocalAppStrings.current
+
+    var currentDestination by remember(initialDestination) { mutableStateOf(initialDestination) }
+    var showNewHomeForm by remember(initialExpandNewHome) { mutableStateOf(initialExpandNewHome) }
+    var showGuideExpanded by remember { mutableStateOf(false) }
+
     var selectedHomeIdForEdit by remember(activeHomeId, homes) {
         mutableStateOf(homes.firstOrNull { it.id == activeHomeId }?.id ?: homes.first().id)
     }
@@ -173,335 +211,750 @@ fun SettingsBottomSheet(
         }
     }
 
+    BackHandler(enabled = currentDestination != SettingsDestination.OVERVIEW) {
+        currentDestination = SettingsDestination.OVERVIEW
+    }
+
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(horizontal = 20.dp)
         ) {
-            Text(
-                text = strings["settings.title"],
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold
-            )
-
-            // 1. Mehrere Zuhause & Heim-WLANs verwalten
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = strings["settings.homes_title"],
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    text = strings["settings.homes_desc"],
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    homes.forEach { home ->
-                        FilterChip(
-                            selected = home.id == editingHome.id,
-                            onClick = {
-                                selectedHomeIdForEdit = home.id
-                                onSelectHome(home.id)
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Rounded.Home,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            },
-                            label = {
-                                Text(
-                                    text = home.name,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+            // Persistent sheet header with Back button in submenus and Close button
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                if (currentDestination != SettingsDestination.OVERVIEW) {
+                    IconButton(
+                        onClick = { currentDestination = SettingsDestination.OVERVIEW }
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = strings["settings.back_cd"]
                         )
                     }
                 }
 
-                // Detail-Karte für das ausgewählte Zuhause
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                Text(
+                    text = when (currentDestination) {
+                        SettingsDestination.OVERVIEW -> strings["settings.title"]
+                        SettingsDestination.HOMES -> strings["settings.cat_homes"]
+                        SettingsDestination.AUTO_RESET -> strings["settings.cat_reset"]
+                        SettingsDestination.APPEARANCE -> strings["settings.cat_appearance"]
+                        SettingsDestination.UPDATES_HELP -> strings["settings.cat_updates_help"]
+                    },
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = if (currentDestination == SettingsDestination.OVERVIEW) 4.dp else 0.dp)
+                )
+
+                IconButton(onClick = onDismiss) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = strings["settings.close_cd"]
                     )
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+
+            AnimatedContent(
+                targetState = currentDestination,
+                transitionSpec = {
+                    val forward = targetState != SettingsDestination.OVERVIEW
+                    val enter = slideInHorizontally(
+                        animationSpec = tween(180),
+                        initialOffsetX = { fullWidth -> if (forward) fullWidth / 5 else -fullWidth / 5 }
+                    ) + fadeIn(animationSpec = tween(160))
+                    val exit = slideOutHorizontally(
+                        animationSpec = tween(150),
+                        targetOffsetX = { fullWidth -> if (forward) -fullWidth / 6 else fullWidth / 6 }
+                    ) + fadeOut(animationSpec = tween(130))
+                    enter togetherWith exit
+                },
+                label = "settings_submenu_transition"
+            ) { destination ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(top = 12.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = editingHome.name,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    text = if (editingHome.wifiSsids.isEmpty()) {
-                                        strings["settings.no_wifi_saved"]
-                                    } else {
-                                        strings.format(
-                                            "settings.wifi_count",
-                                            "count" to editingHome.wifiSsids.size
-                                        )
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            if (homes.size > 1) {
-                                IconButton(onClick = { onDeleteHome(editingHome.id) }) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.DeleteOutline,
-                                        contentDescription = strings["settings.delete_home_cd"],
-                                        tint = MaterialTheme.colorScheme.error
-                                    )
-                                }
-                            }
+                    when (destination) {
+                        SettingsDestination.OVERVIEW -> {
+                            SettingsOverviewContent(
+                                homes = homes,
+                                settings = settings,
+                                updateStatus = updateStatus,
+                                availableLanguages = availableLanguages,
+                                systemLanguageName = systemLanguageName,
+                                strings = strings,
+                                onNavigate = { target -> currentDestination = target }
+                            )
                         }
 
-                        if (editingHome.wifiSsids.isNotEmpty()) {
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                editingHome.wifiSsids.forEach { ssid ->
-                                    InputChip(
-                                        selected = false,
-                                        onClick = { onRemoveWifiSsidFromHome(editingHome.id, ssid) },
-                                        leadingIcon = {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Wifi,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        },
-                                        trailingIcon = {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Close,
-                                                contentDescription = strings["settings.remove_wifi_cd"],
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        },
-                                        label = { Text(ssid) }
-                                    )
-                                }
-                            }
-                        }
-
-                        OutlinedTextField(
-                            value = ssidInput,
-                            onValueChange = { ssidInput = it },
-                            singleLine = true,
-                            label = {
-                                Text(
-                                    strings.format(
-                                        "settings.wifi_input_label",
-                                        "home" to editingHome.name
-                                    )
-                                )
-                            },
-                            placeholder = { Text(strings["settings.wifi_input_placeholder"]) },
-                            leadingIcon = { Icon(Icons.Rounded.Wifi, contentDescription = null) },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = { requestCurrentSsid("existing") },
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(Icons.Rounded.MyLocation, contentDescription = null)
-                                Text(" ${strings["settings.wifi_current_btn"]}")
-                            }
-
-                            Button(
-                                onClick = {
+                        SettingsDestination.HOMES -> {
+                            HomesAndWifiSubmenu(
+                                homes = homes,
+                                editingHome = editingHome,
+                                ssidInput = ssidInput,
+                                onSsidInputChange = { ssidInput = it },
+                                showNewHomeForm = showNewHomeForm,
+                                onToggleNewHomeForm = { showNewHomeForm = it },
+                                newHomeName = newHomeName,
+                                onNewHomeNameChange = { newHomeName = it },
+                                newHomeWifi = newHomeWifi,
+                                onNewHomeWifiChange = { newHomeWifi = it },
+                                addStarterItems = addStarterItems,
+                                onAddStarterItemsChange = { addStarterItems = it },
+                                detectedHint = detectedHint,
+                                strings = strings,
+                                onSelectHomeForEdit = { homeId ->
+                                    selectedHomeIdForEdit = homeId
+                                    onSelectHome(homeId)
+                                },
+                                onDeleteHome = onDeleteHome,
+                                onRemoveWifiSsid = { ssid ->
+                                    onRemoveWifiSsidFromHome(editingHome.id, ssid)
+                                },
+                                onRequestCurrentSsid = ::requestCurrentSsid,
+                                onSaveWifiSsid = {
                                     if (ssidInput.isNotBlank()) {
                                         onAddWifiSsidToHome(editingHome.id, ssidInput)
                                         ssidInput = ""
                                     }
                                 },
-                                enabled = ssidInput.isNotBlank(),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text(strings["settings.wifi_save_btn"])
-                            }
+                                onCreateHome = {
+                                    if (newHomeName.isNotBlank()) {
+                                        onAddHome(
+                                            newHomeName,
+                                            newHomeWifi.takeIf { it.isNotBlank() },
+                                            addStarterItems
+                                        )
+                                        newHomeName = ""
+                                        newHomeWifi = ""
+                                        showNewHomeForm = false
+                                    }
+                                }
+                            )
                         }
-                    }
-                }
 
-                // Neues Zuhause anlegen
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surface
-                    )
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = strings["settings.new_home_title"],
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        OutlinedTextField(
-                            value = newHomeName,
-                            onValueChange = { newHomeName = it },
-                            singleLine = true,
-                            label = { Text(strings["settings.new_home_name_label"]) },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        OutlinedTextField(
-                            value = newHomeWifi,
-                            onValueChange = { newHomeWifi = it },
-                            singleLine = true,
-                            label = { Text(strings["settings.new_home_wifi_label"]) },
-                            placeholder = { Text(strings["settings.new_home_wifi_placeholder"]) },
-                            trailingIcon = {
-                                IconButton(onClick = { requestCurrentSsid("newHome") }) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.MyLocation,
-                                        contentDescription = strings["settings.use_current_wifi_cd"]
+                        SettingsDestination.AUTO_RESET -> {
+                            AutoResetSubmenu(
+                                settings = settings,
+                                customTimeInput = customTimeInput,
+                                onCustomTimeInputChange = { customTimeInput = it },
+                                hasFineLocation = hasFineLocation,
+                                hasBackgroundLocation = hasBackgroundLocation,
+                                strings = strings,
+                                onToggleHomeWifiReset = onToggleHomeWifiReset,
+                                onSelectMinAwayMinutes = onSelectMinAwayMinutes,
+                                onRequestBackgroundLocation = {
+                                    backgroundPermissionLauncher.launch(
+                                        Manifest.permission.ACCESS_BACKGROUND_LOCATION
                                     )
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Checkbox(
-                                checked = addStarterItems,
-                                onCheckedChange = { addStarterItems = it }
-                            )
-                            Text(
-                                text = strings["settings.add_starter_items"],
-                                style = MaterialTheme.typography.bodySmall
+                                },
+                                onUpdateDailyTimeReset = onUpdateDailyTimeReset
                             )
                         }
-                        Button(
-                            onClick = {
-                                if (newHomeName.isNotBlank()) {
-                                    onAddHome(newHomeName, newHomeWifi.takeIf { it.isNotBlank() }, addStarterItems)
-                                    newHomeName = ""
-                                    newHomeWifi = ""
+
+                        SettingsDestination.APPEARANCE -> {
+                            AppearanceAndLanguageSubmenu(
+                                settings = settings,
+                                availableLanguages = availableLanguages,
+                                systemLanguageName = systemLanguageName,
+                                strings = strings,
+                                onSelectThemeMode = onSelectThemeMode,
+                                onSelectLanguage = onSelectLanguage
+                            )
+                        }
+
+                        SettingsDestination.UPDATES_HELP -> {
+                            UpdatesAndHelpSubmenu(
+                                settings = settings,
+                                updateStatus = updateStatus,
+                                showGuideExpanded = showGuideExpanded,
+                                onToggleGuideExpanded = { showGuideExpanded = !showGuideExpanded },
+                                strings = strings,
+                                onToggleAutoUpdateCheck = onToggleAutoUpdateCheck,
+                                onCheckForUpdates = onCheckForUpdates,
+                                onDownloadUpdate = onDownloadUpdate,
+                                onCancelUpdateDownload = onCancelUpdateDownload,
+                                onInstallUpdate = onInstallUpdate,
+                                onRestartTutorial = onRestartTutorial,
+                                onOpenUrl = { url ->
+                                    if (AppUpdateManager.isAllowedGitHubUrl(url)) {
+                                        context.startActivity(
+                                            Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                                        )
+                                    }
                                 }
-                            },
-                            enabled = newHomeName.isNotBlank(),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Text("  ${strings["settings.add_home_btn"]}")
+                            )
                         }
                     }
-                }
-
-                if (detectedHint != null) {
-                    Text(
-                        text = detectedHint!!,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
                 }
             }
+        }
+    }
+}
 
-            HorizontalDivider()
+@Composable
+private fun SettingsOverviewContent(
+    homes: List<HomeProfile>,
+    settings: AppSettingsState,
+    updateStatus: AppUpdateStatus,
+    availableLanguages: List<LanguageOption>,
+    systemLanguageName: String,
+    strings: AppStrings,
+    onNavigate: (SettingsDestination) -> Unit
+) {
+    val totalWifis = homes.sumOf { it.wifiSsids.size }
+    val homePart = if (homes.size == 1) {
+        strings["settings.summary_home_one"]
+    } else {
+        strings.format("settings.summary_home_many", "count" to homes.size)
+    }
+    val wifiPart = when (totalWifis) {
+        0 -> strings["settings.summary_wifi_none"]
+        1 -> strings["settings.summary_wifi_one"]
+        else -> strings.format("settings.summary_wifi_many", "count" to totalWifis)
+    }
+    val homesSummary = "$homePart · $wifiPart"
 
-            // 2. Rückkehr-Reset mit Karenzzeit (pro Zuhause einzeln)
-            SettingToggleRow(
-                title = strings["settings.wifi_reset_title"],
-                description = strings["settings.wifi_reset_desc"],
-                checked = settings.homeWifiResetEnabled,
-                onCheckedChange = onToggleHomeWifiReset
+    val resetParts = buildList {
+        if (settings.homeWifiResetEnabled) {
+            val graceLabel = formatGraceLabel(settings.minAwayMinutesForReset, strings)
+            add(strings.format("settings.summary_reset_wifi", "grace" to graceLabel))
+        }
+        if (settings.dailyTimeResetEnabled) {
+            add(strings.format("settings.summary_reset_daily", "time" to settings.dailyResetTime))
+        }
+    }
+    val resetSummary = if (resetParts.isEmpty()) {
+        strings["settings.summary_reset_off"]
+    } else {
+        resetParts.joinToString(" · ")
+    }
+
+    val themeLabel = when (settings.themeMode) {
+        AppThemeMode.SYSTEM -> strings["settings.theme_system"]
+        AppThemeMode.LIGHT -> strings["settings.theme_light"]
+        AppThemeMode.DARK -> strings["settings.theme_dark"]
+    }
+    val languageLabel = if (settings.languageCode == LANGUAGE_SYSTEM) {
+        strings.format("settings.language_system", "language" to systemLanguageName)
+    } else {
+        availableLanguages.firstOrNull { it.code == settings.languageCode }?.nativeName
+            ?: systemLanguageName
+    }
+    val appearanceSummary = "$themeLabel · $languageLabel"
+
+    val (updatesSummary, highlightUpdates) = when (updateStatus) {
+        is AppUpdateStatus.UpdateAvailable -> strings.format(
+            "settings.summary_updates_available",
+            "version" to updateStatus.release.versionName
+        ) to true
+
+        is AppUpdateStatus.Downloading -> strings.format(
+            "settings.summary_updates_downloading",
+            "version" to updateStatus.release.versionName
+        ) to true
+
+        is AppUpdateStatus.ReadyToInstall -> strings.format(
+            "settings.summary_updates_ready",
+            "version" to updateStatus.release.versionName
+        ) to true
+
+        else -> strings.format(
+            "settings.summary_updates_current",
+            "version" to BuildConfig.VERSION_NAME
+        ) to false
+    }
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        SettingsCategoryRow(
+            icon = Icons.Rounded.Home,
+            title = strings["settings.cat_homes"],
+            subtitle = homesSummary,
+            onClick = { onNavigate(SettingsDestination.HOMES) }
+        )
+        HorizontalDivider(
+            modifier = Modifier.padding(start = 56.dp),
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+        )
+        SettingsCategoryRow(
+            icon = Icons.Rounded.Schedule,
+            title = strings["settings.cat_reset"],
+            subtitle = resetSummary,
+            onClick = { onNavigate(SettingsDestination.AUTO_RESET) }
+        )
+        HorizontalDivider(
+            modifier = Modifier.padding(start = 56.dp),
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+        )
+        SettingsCategoryRow(
+            icon = Icons.Rounded.Palette,
+            title = strings["settings.cat_appearance"],
+            subtitle = appearanceSummary,
+            onClick = { onNavigate(SettingsDestination.APPEARANCE) }
+        )
+        HorizontalDivider(
+            modifier = Modifier.padding(start = 56.dp),
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+        )
+        SettingsCategoryRow(
+            icon = Icons.Rounded.HelpOutline,
+            title = strings["settings.cat_updates_help"],
+            subtitle = updatesSummary,
+            highlightSubtitle = highlightUpdates,
+            onClick = { onNavigate(SettingsDestination.UPDATES_HELP) }
+        )
+    }
+
+    Text(
+        text = strings.format(
+            "settings.version_footer",
+            "version" to BuildConfig.VERSION_NAME
+        ),
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 4.dp)
+    )
+}
+
+@Composable
+private fun SettingsCategoryRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    highlightSubtitle: Boolean = false,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 64.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (highlightSubtitle) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier.size(20.dp)
             )
+        }
 
-            if (settings.homeWifiResetEnabled) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = strings["settings.grace_period_title"],
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Text(
-                        text = strings["settings.grace_period_desc"],
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (highlightSubtitle) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                fontWeight = if (highlightSubtitle) FontWeight.Medium else FontWeight.Normal,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Icon(
+            imageVector = Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp)
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun HomesAndWifiSubmenu(
+    homes: List<HomeProfile>,
+    editingHome: HomeProfile,
+    ssidInput: String,
+    onSsidInputChange: (String) -> Unit,
+    showNewHomeForm: Boolean,
+    onToggleNewHomeForm: (Boolean) -> Unit,
+    newHomeName: String,
+    onNewHomeNameChange: (String) -> Unit,
+    newHomeWifi: String,
+    onNewHomeWifiChange: (String) -> Unit,
+    addStarterItems: Boolean,
+    onAddStarterItemsChange: (Boolean) -> Unit,
+    detectedHint: String?,
+    strings: AppStrings,
+    onSelectHomeForEdit: (String) -> Unit,
+    onDeleteHome: (String) -> Unit,
+    onRemoveWifiSsid: (String) -> Unit,
+    onRequestCurrentSsid: (String) -> Unit,
+    onSaveWifiSsid: () -> Unit,
+    onCreateHome: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(
+            text = strings["settings.homes_desc"],
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            homes.forEach { home ->
+                FilterChip(
+                    selected = home.id == editingHome.id,
+                    onClick = { onSelectHomeForEdit(home.id) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Home,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    label = {
+                        Text(
+                            text = home.name,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                )
+            }
+        }
+
+        // Selected home Wi-Fi manager
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+            )
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = editingHome.name,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = if (editingHome.wifiSsids.isEmpty()) {
+                                strings["settings.no_wifi_saved"]
+                            } else {
+                                strings.format(
+                                    "settings.wifi_count",
+                                    "count" to editingHome.wifiSsids.size
+                                )
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (homes.size > 1) {
+                        IconButton(onClick = { onDeleteHome(editingHome.id) }) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = strings["settings.delete_home_cd"],
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                }
+
+                if (editingHome.wifiSsids.isNotEmpty()) {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        MIN_AWAY_PRESETS.forEach { minutes ->
-                            val label = when (minutes) {
-                                0 -> strings["settings.grace_immediate"]
-                                60 -> strings["settings.grace_hour"]
-                                else -> strings.format("settings.grace_minutes", "minutes" to minutes)
-                            }
-                            FilterChip(
-                                selected = settings.minAwayMinutesForReset == minutes,
-                                onClick = { onSelectMinAwayMinutes(minutes) },
-                                label = { Text(label) }
+                        editingHome.wifiSsids.forEach { ssid ->
+                            InputChip(
+                                selected = false,
+                                onClick = { onRemoveWifiSsid(ssid) },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Wifi,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                },
+                                trailingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = strings["settings.remove_wifi_cd"],
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                },
+                                label = { Text(ssid) }
                             )
                         }
                     }
                 }
-            }
 
-            Text(
-                text = strings["settings.location_note"],
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+                OutlinedTextField(
+                    value = ssidInput,
+                    onValueChange = onSsidInputChange,
+                    singleLine = true,
+                    label = {
+                        Text(
+                            strings.format(
+                                "settings.wifi_input_label",
+                                "home" to editingHome.name
+                            )
+                        )
+                    },
+                    placeholder = { Text(strings["settings.wifi_input_placeholder"]) },
+                    leadingIcon = { Icon(Icons.Rounded.Wifi, contentDescription = null) },
+                    modifier = Modifier.fillMaxWidth()
+                )
 
-            if (hasFineLocation && !hasBackgroundLocation && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                TextButton(
-                    onClick = {
-                        backgroundPermissionLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
-                    }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(strings["settings.bg_location_btn"])
+                    OutlinedButton(
+                        onClick = { onRequestCurrentSsid("existing") },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Rounded.MyLocation, contentDescription = null)
+                        Text(" ${strings["settings.wifi_current_btn"]}")
+                    }
+
+                    Button(
+                        onClick = onSaveWifiSsid,
+                        enabled = ssidInput.isNotBlank(),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(strings["settings.wifi_save_btn"])
+                    }
                 }
             }
+        }
 
-            HorizontalDivider()
-
-            // 3. Täglicher Reset zu einer festen Uhrzeit
-            SettingToggleRow(
-                title = strings["settings.daily_reset_title"],
-                description = strings["settings.daily_reset_desc"],
-                checked = settings.dailyTimeResetEnabled,
-                onCheckedChange = { enabled -> onUpdateDailyTimeReset(enabled, null) }
+        if (detectedHint != null) {
+            Text(
+                text = detectedHint,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary
             )
+        }
 
-            if (settings.dailyTimeResetEnabled) {
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+        // Collapsible "Add new home" trigger & form
+        if (!showNewHomeForm) {
+            OutlinedButton(
+                onClick = { onToggleNewHomeForm(true) },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                Text("  ${strings["settings.show_new_home_btn"]}")
+            }
+        }
+
+        AnimatedVisibility(visible = showNewHomeForm) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                )
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = strings["settings.new_home_title"],
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        TextButton(onClick = { onToggleNewHomeForm(false) }) {
+                            Text(strings["dialog.cancel"])
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = newHomeName,
+                        onValueChange = onNewHomeNameChange,
+                        singleLine = true,
+                        label = { Text(strings["settings.new_home_name_label"]) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = newHomeWifi,
+                        onValueChange = onNewHomeWifiChange,
+                        singleLine = true,
+                        label = { Text(strings["settings.new_home_wifi_label"]) },
+                        placeholder = { Text(strings["settings.new_home_wifi_placeholder"]) },
+                        trailingIcon = {
+                            IconButton(onClick = { onRequestCurrentSsid("newHome") }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MyLocation,
+                                    contentDescription = strings["settings.use_current_wifi_cd"]
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Checkbox(
+                            checked = addStarterItems,
+                            onCheckedChange = onAddStarterItemsChange
+                        )
+                        Text(
+                            text = strings["settings.add_starter_items"],
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    Button(
+                        onClick = onCreateHome,
+                        enabled = newHomeName.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Text("  ${strings["settings.add_home_btn"]}")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AutoResetSubmenu(
+    settings: AppSettingsState,
+    customTimeInput: String,
+    onCustomTimeInputChange: (String) -> Unit,
+    hasFineLocation: Boolean,
+    hasBackgroundLocation: Boolean,
+    strings: AppStrings,
+    onToggleHomeWifiReset: (Boolean) -> Unit,
+    onSelectMinAwayMinutes: (Int) -> Unit,
+    onRequestBackgroundLocation: () -> Unit,
+    onUpdateDailyTimeReset: (Boolean, String?) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        // Wi-Fi Return Reset + Grace Period
+        SettingToggleRow(
+            title = strings["settings.wifi_reset_title"],
+            description = strings["settings.wifi_reset_desc"],
+            checked = settings.homeWifiResetEnabled,
+            onCheckedChange = onToggleHomeWifiReset
+        )
+
+        AnimatedVisibility(visible = settings.homeWifiResetEnabled) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = strings["settings.grace_period_title"],
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Medium
+                )
+                Text(
+                    text = strings["settings.grace_period_desc"],
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    MIN_AWAY_PRESETS.forEach { minutes ->
+                        FilterChip(
+                            selected = settings.minAwayMinutesForReset == minutes,
+                            onClick = { onSelectMinAwayMinutes(minutes) },
+                            label = { Text(formatGraceLabel(minutes, strings)) }
+                        )
+                    }
+                }
+            }
+        }
+
+        Text(
+            text = strings["settings.location_note"],
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        if (hasFineLocation && !hasBackgroundLocation && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            OutlinedButton(
+                onClick = onRequestBackgroundLocation,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(strings["settings.bg_location_btn"])
+            }
+        }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+        // Daily Fixed-Time Reset
+        SettingToggleRow(
+            title = strings["settings.daily_reset_title"],
+            description = strings["settings.daily_reset_desc"],
+            checked = settings.dailyTimeResetEnabled,
+            onCheckedChange = { enabled -> onUpdateDailyTimeReset(enabled, null) }
+        )
+
+        AnimatedVisibility(visible = settings.dailyTimeResetEnabled) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -510,10 +963,12 @@ fun SettingsBottomSheet(
                         FilterChip(
                             selected = settings.dailyResetTime == preset,
                             onClick = {
-                                customTimeInput = preset
+                                onCustomTimeInputChange(preset)
                                 onUpdateDailyTimeReset(true, preset)
                             },
-                            label = { Text(strings.format("settings.daily_time_chip", "time" to preset)) }
+                            label = {
+                                Text(strings.format("settings.daily_time_chip", "time" to preset))
+                            }
                         )
                     }
                 }
@@ -524,7 +979,7 @@ fun SettingsBottomSheet(
                 ) {
                     OutlinedTextField(
                         value = customTimeInput,
-                        onValueChange = { customTimeInput = it },
+                        onValueChange = onCustomTimeInputChange,
                         singleLine = true,
                         label = { Text(strings["settings.daily_time_label"]) },
                         placeholder = { Text("04:00") },
@@ -537,325 +992,381 @@ fun SettingsBottomSheet(
                     }
                 }
             }
+        }
+    }
+}
 
-            HorizontalDivider()
-
-            // 4. Dark Mode / Erscheinungsbild
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = strings["settings.theme_title"],
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Medium
-                )
-                Text(
-                    text = strings["settings.theme_desc"],
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf(
-                        AppThemeMode.SYSTEM to strings["settings.theme_system"],
-                        AppThemeMode.LIGHT to strings["settings.theme_light"],
-                        AppThemeMode.DARK to strings["settings.theme_dark"]
-                    ).forEach { (mode, label) ->
-                        FilterChip(
-                            selected = settings.themeMode == mode,
-                            onClick = { onSelectThemeMode(mode) },
-                            label = { Text(label) }
-                        )
-                    }
-                }
-            }
-
-            HorizontalDivider()
-
-            // 5. Sprache (System + alle Sprachdateien aus locales/)
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = strings["settings.language_title"],
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Medium
-                )
-                Text(
-                    text = strings["settings.language_desc"],
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    FilterChip(
-                        selected = settings.languageCode == LANGUAGE_SYSTEM,
-                        onClick = { onSelectLanguage(LANGUAGE_SYSTEM) },
-                        label = {
-                            Text(
-                                strings.format(
-                                    "settings.language_system",
-                                    "language" to systemLanguageName
-                                )
-                            )
-                        }
-                    )
-                    availableLanguages.forEach { lang ->
-                        FilterChip(
-                            selected = settings.languageCode == lang.code,
-                            onClick = { onSelectLanguage(lang.code) },
-                            label = { Text(lang.nativeName) }
-                        )
-                    }
-                }
-            }
-
-            HorizontalDivider()
-
-            // 6. Kurzanleitung direkt in der App
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = strings["settings.guide_title"],
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Medium
-                )
-                Text(
-                    text = strings["settings.guide_bullets"],
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                OutlinedButton(
-                    onClick = onRestartTutorial,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Rounded.PlayArrow, contentDescription = null)
-                    Text("  ${strings["settings.replay_tutorial_btn"]}")
-                }
-            }
-
-            HorizontalDivider()
-
-            // 7. App-Updates über GitHub Releases
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = strings["settings.updates_title"],
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold
-                )
-
-                val lastCheckLabel = settings.lastUpdateCheckTimestamp?.let { ts ->
-                    strings.formatUpdateCheckTimestamp(ts)
-                } ?: strings["settings.updates_never_checked"]
-
-                Text(
-                    text = strings.format(
-                        "settings.updates_installed_version",
-                        "version" to BuildConfig.VERSION_NAME,
-                        "lastCheck" to lastCheckLabel
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                SettingToggleRow(
-                    title = strings["settings.updates_auto_title"],
-                    description = strings["settings.updates_auto_desc"],
-                    checked = settings.autoUpdateCheckEnabled,
-                    onCheckedChange = onToggleAutoUpdateCheck
-                )
-
-                when (updateStatus) {
-                    is AppUpdateStatus.Checking -> {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp
-                            )
-                            Text(
-                                text = strings["settings.updates_checking"],
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    is AppUpdateStatus.UpToDate -> {
-                        Text(
-                            text = strings.format(
-                                "settings.updates_up_to_date",
-                                "version" to updateStatus.currentVersion
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-
-                    is AppUpdateStatus.UpdateAvailable -> {
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                            )
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text(
-                                    text = strings.format(
-                                        "settings.updates_available_title",
-                                        "version" to updateStatus.release.versionName
-                                    ),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                                Text(
-                                    text = updateStatus.release.releaseNotes,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
-                                )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Button(
-                                        onClick = { onDownloadUpdate(updateStatus.release) },
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Icon(
-                                            Icons.Rounded.Download,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Text("  ${strings["settings.updates_download_apk_btn"]}")
-                                    }
-                                    OutlinedButton(
-                                        onClick = {
-                                            val target = updateStatus.release.htmlUrl
-                                            if (AppUpdateManager.isAllowedGitHubUrl(target)) {
-                                                context.startActivity(
-                                                    Intent(Intent.ACTION_VIEW, Uri.parse(target))
-                                                )
-                                            }
-                                        }
-                                    ) {
-                                        Text(strings["settings.updates_github_btn"])
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    is AppUpdateStatus.Downloading -> {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            val pct = updateStatus.progressPercent?.let { "$it %" }
-                                ?: strings["settings.updates_downloading_fallback"]
-                            val sizeInfo = if (updateStatus.totalBytes > 0L) {
-                                "${strings.formatBytesMb(updateStatus.downloadedBytes)} / ${strings.formatBytesMb(updateStatus.totalBytes)}"
-                            } else {
-                                strings.formatBytesMb(updateStatus.downloadedBytes)
-                            }
-                            Text(
-                                text = strings.format(
-                                    "settings.updates_downloading",
-                                    "version" to updateStatus.release.versionName,
-                                    "percent" to pct,
-                                    "size" to sizeInfo
-                                ),
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            if (updateStatus.progressPercent != null) {
-                                LinearProgressIndicator(
-                                    progress = { (updateStatus.progressPercent / 100f).coerceIn(0f, 1f) },
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            } else {
-                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                            }
-                            OutlinedButton(
-                                onClick = onCancelUpdateDownload,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(strings["settings.updates_cancel_download"])
-                            }
-                        }
-                    }
-
-                    is AppUpdateStatus.ReadyToInstall -> {
-                        Button(
-                            onClick = onInstallUpdate,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(
-                                Icons.Rounded.InstallMobile,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                if (updateStatus.needsInstallPermission) {
-                                    "  ${strings["settings.updates_allow_install"]}"
-                                } else {
-                                    "  ${strings.format("settings.updates_install_version", "version" to updateStatus.release.versionName)}"
-                                }
-                            )
-                        }
-                    }
-
-                    is AppUpdateStatus.Error -> {
-                        Text(
-                            text = updateStatus.message,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
-
-                    AppUpdateStatus.Idle -> Unit
-                }
-
-                if (updateStatus !is AppUpdateStatus.Downloading && updateStatus !is AppUpdateStatus.Checking) {
-                    OutlinedButton(
-                        onClick = onCheckForUpdates,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Rounded.SystemUpdate, contentDescription = null)
-                        Text("  ${strings["settings.updates_check_btn"]}")
-                    }
-                }
-            }
-
-            HorizontalDivider()
-
-            // 8. GitHub-Link & Version
-            OutlinedButton(
-                onClick = {
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(GITHUB_REPO_URL))
-                    context.startActivity(intent)
-                },
-                modifier = Modifier.fillMaxWidth()
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AppearanceAndLanguageSubmenu(
+    settings: AppSettingsState,
+    availableLanguages: List<LanguageOption>,
+    systemLanguageName: String,
+    strings: AppStrings,
+    onSelectThemeMode: (AppThemeMode) -> Unit,
+    onSelectLanguage: (String) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        // Appearance / Theme
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = strings["settings.theme_title"],
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = strings["settings.theme_desc"],
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(Icons.Rounded.Code, contentDescription = null)
-                Text("  GitHub: raphuchur/LeavingCheck")
+                listOf(
+                    AppThemeMode.SYSTEM to strings["settings.theme_system"],
+                    AppThemeMode.LIGHT to strings["settings.theme_light"],
+                    AppThemeMode.DARK to strings["settings.theme_dark"]
+                ).forEach { (mode, label) ->
+                    FilterChip(
+                        selected = settings.themeMode == mode,
+                        onClick = { onSelectThemeMode(mode) },
+                        label = { Text(label) }
+                    )
+                }
             }
+        }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+        // Language
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = strings["settings.language_title"],
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = strings["settings.language_desc"],
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                FilterChip(
+                    selected = settings.languageCode == LANGUAGE_SYSTEM,
+                    onClick = { onSelectLanguage(LANGUAGE_SYSTEM) },
+                    label = {
+                        Text(
+                            strings.format(
+                                "settings.language_system",
+                                "language" to systemLanguageName
+                            )
+                        )
+                    }
+                )
+                availableLanguages.forEach { lang ->
+                    FilterChip(
+                        selected = settings.languageCode == lang.code,
+                        onClick = { onSelectLanguage(lang.code) },
+                        label = { Text(lang.nativeName) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UpdatesAndHelpSubmenu(
+    settings: AppSettingsState,
+    updateStatus: AppUpdateStatus,
+    showGuideExpanded: Boolean,
+    onToggleGuideExpanded: () -> Unit,
+    strings: AppStrings,
+    onToggleAutoUpdateCheck: (Boolean) -> Unit,
+    onCheckForUpdates: () -> Unit,
+    onDownloadUpdate: (ReleaseUpdateInfo) -> Unit,
+    onCancelUpdateDownload: () -> Unit,
+    onInstallUpdate: () -> Unit,
+    onRestartTutorial: () -> Unit,
+    onOpenUrl: (String) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        // 1. App Updates (GitHub Releases)
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                text = strings["settings.updates_title"],
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold
+            )
+
+            val lastCheckLabel = settings.lastUpdateCheckTimestamp?.let { ts ->
+                strings.formatUpdateCheckTimestamp(ts)
+            } ?: strings["settings.updates_never_checked"]
 
             Text(
                 text = strings.format(
-                    "settings.version_footer",
-                    "version" to BuildConfig.VERSION_NAME
+                    "settings.updates_installed_version",
+                    "version" to BuildConfig.VERSION_NAME,
+                    "lastCheck" to lastCheckLabel
                 ),
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            Spacer(modifier = Modifier.height(16.dp))
+            SettingToggleRow(
+                title = strings["settings.updates_auto_title"],
+                description = strings["settings.updates_auto_desc"],
+                checked = settings.autoUpdateCheckEnabled,
+                onCheckedChange = onToggleAutoUpdateCheck
+            )
+
+            when (updateStatus) {
+                is AppUpdateStatus.Checking -> {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp
+                        )
+                        Text(
+                            text = strings["settings.updates_checking"],
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                is AppUpdateStatus.UpToDate -> {
+                    Text(
+                        text = strings.format(
+                            "settings.updates_up_to_date",
+                            "version" to updateStatus.currentVersion
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+
+                is AppUpdateStatus.UpdateAvailable -> {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                        )
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = strings.format(
+                                    "settings.updates_available_title",
+                                    "version" to updateStatus.release.versionName
+                                ),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            Text(
+                                text = updateStatus.release.releaseNotes,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = { onDownloadUpdate(updateStatus.release) },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Download,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text("  ${strings["settings.updates_download_apk_btn"]}")
+                                }
+                                OutlinedButton(
+                                    onClick = { onOpenUrl(updateStatus.release.htmlUrl) }
+                                ) {
+                                    Text(strings["settings.updates_github_btn"])
+                                }
+                            }
+                        }
+                    }
+                }
+
+                is AppUpdateStatus.Downloading -> {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val pct = updateStatus.progressPercent?.let { "$it %" }
+                            ?: strings["settings.updates_downloading_fallback"]
+                        val sizeInfo = if (updateStatus.totalBytes > 0L) {
+                            "${strings.formatBytesMb(updateStatus.downloadedBytes)} / ${strings.formatBytesMb(updateStatus.totalBytes)}"
+                        } else {
+                            strings.formatBytesMb(updateStatus.downloadedBytes)
+                        }
+                        Text(
+                            text = strings.format(
+                                "settings.updates_downloading",
+                                "version" to updateStatus.release.versionName,
+                                "percent" to pct,
+                                "size" to sizeInfo
+                            ),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        if (updateStatus.progressPercent != null) {
+                            LinearProgressIndicator(
+                                progress = { (updateStatus.progressPercent / 100f).coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        } else {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        }
+                        OutlinedButton(
+                            onClick = onCancelUpdateDownload,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(strings["settings.updates_cancel_download"])
+                        }
+                    }
+                }
+
+                is AppUpdateStatus.ReadyToInstall -> {
+                    Button(
+                        onClick = onInstallUpdate,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(
+                            Icons.Rounded.InstallMobile,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            if (updateStatus.needsInstallPermission) {
+                                "  ${strings["settings.updates_allow_install"]}"
+                            } else {
+                                "  ${strings.format("settings.updates_install_version", "version" to updateStatus.release.versionName)}"
+                            }
+                        )
+                    }
+                }
+
+                is AppUpdateStatus.Error -> {
+                    Text(
+                        text = updateStatus.message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+
+                AppUpdateStatus.Idle -> Unit
+            }
+
+            if (updateStatus !is AppUpdateStatus.Downloading && updateStatus !is AppUpdateStatus.Checking) {
+                OutlinedButton(
+                    onClick = onCheckForUpdates,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Rounded.SystemUpdate, contentDescription = null)
+                    Text("  ${strings["settings.updates_check_btn"]}")
+                }
+            }
         }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+        // 2. Collapsible Quick Guide + Tutorial Replay
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(onClick = onToggleGuideExpanded)
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = strings["settings.guide_title"],
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = strings["settings.guide_subtitle"],
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Icon(
+                    imageVector = if (showGuideExpanded) {
+                        Icons.Rounded.ExpandLess
+                    } else {
+                        Icons.Rounded.ExpandMore
+                    },
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            AnimatedVisibility(visible = showGuideExpanded) {
+                Text(
+                    text = strings["settings.guide_bullets"],
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 4.dp)
+                )
+            }
+
+            OutlinedButton(
+                onClick = onRestartTutorial,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Rounded.PlayArrow, contentDescription = null)
+                Text("  ${strings["settings.replay_tutorial_btn"]}")
+            }
+        }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+        // 3. GitHub Repository & Version
+        OutlinedButton(
+            onClick = { onOpenUrl(GITHUB_REPO_URL) },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Rounded.Code, contentDescription = null)
+            Text("  GitHub: raphuchur/LeavingCheck")
+        }
+
+        Text(
+            text = strings.format(
+                "settings.version_footer",
+                "version" to BuildConfig.VERSION_NAME
+            ),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+private fun formatGraceLabel(minutes: Int, strings: AppStrings): String {
+    return when (minutes) {
+        0 -> strings["settings.grace_immediate"]
+        60 -> strings["settings.grace_hour"]
+        else -> strings.format("settings.grace_minutes", "minutes" to minutes)
     }
 }
 
