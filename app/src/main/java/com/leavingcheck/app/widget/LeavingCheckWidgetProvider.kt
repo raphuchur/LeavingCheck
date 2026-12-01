@@ -23,6 +23,12 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
+private data class WidgetSnapshot(
+    val activeHomeName: String,
+    val hasMultipleHomes: Boolean,
+    val items: List<CheckItem>
+)
+
 class LeavingCheckWidgetProvider : AppWidgetProvider() {
 
     override fun onUpdate(
@@ -33,10 +39,10 @@ class LeavingCheckWidgetProvider : AppWidgetProvider() {
         val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val items = loadItems(context)
+                val snapshot = loadSnapshot(context)
                 appWidgetIds.forEach { widgetId ->
                     val options = appWidgetManager.getAppWidgetOptions(widgetId)
-                    val views = buildRemoteViews(context, items, options)
+                    val views = buildRemoteViews(context, snapshot, options)
                     appWidgetManager.updateAppWidget(widgetId, views)
                 }
             } finally {
@@ -54,8 +60,8 @@ class LeavingCheckWidgetProvider : AppWidgetProvider() {
         val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val items = loadItems(context)
-                val views = buildRemoteViews(context, items, newOptions)
+                val snapshot = loadSnapshot(context)
+                val views = buildRemoteViews(context, snapshot, newOptions)
                 appWidgetManager.updateAppWidget(appWidgetId, views)
             } finally {
                 pendingResult.finish()
@@ -63,18 +69,27 @@ class LeavingCheckWidgetProvider : AppWidgetProvider() {
         }
     }
 
-    private suspend fun loadItems(context: Context): List<CheckItem> {
-        val app = context.applicationContext as? LeavingCheckApplication ?: return emptyList()
-        return runCatching { app.repository.dataFlow.first().items }
-            .getOrDefault(emptyList())
+    private suspend fun loadSnapshot(context: Context): WidgetSnapshot {
+        val app = context.applicationContext as? LeavingCheckApplication
+            ?: return WidgetSnapshot("Mein Zuhause", false, emptyList())
+        return runCatching {
+            val data = app.repository.dataFlow.first()
+            WidgetSnapshot(
+                activeHomeName = data.activeHome.name,
+                hasMultipleHomes = data.homes.size > 1,
+                items = data.activeHomeItems
+            )
+        }.getOrDefault(WidgetSnapshot("Mein Zuhause", false, emptyList()))
     }
 
     private fun buildRemoteViews(
         context: Context,
-        items: List<CheckItem>,
+        snapshot: WidgetSnapshot,
         options: Bundle
     ): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.widget_leaving_check)
+        val items = snapshot.items
+        val homePrefix = if (snapshot.hasMultipleHomes) "${snapshot.activeHomeName} · " else ""
 
         val total = items.size
         val checked = items.count { it.isChecked }
@@ -92,7 +107,7 @@ class LeavingCheckWidgetProvider : AppWidgetProvider() {
             total == 0 -> {
                 views.setInt(R.id.widget_root, "setBackgroundResource", R.drawable.widget_bg_empty)
                 views.setImageViewResource(R.id.widget_icon, R.drawable.ic_widget_pending)
-                views.setTextViewText(R.id.widget_title, "Keine Punkte")
+                views.setTextViewText(R.id.widget_title, "${homePrefix}Keine Punkte")
                 views.setTextColor(R.id.widget_title, Color.parseColor("#0F172A"))
                 views.setTextViewText(R.id.widget_timestamp, "Tippen zum Anlegen")
                 views.setTextColor(R.id.widget_timestamp, Color.parseColor("#475569"))
@@ -101,7 +116,7 @@ class LeavingCheckWidgetProvider : AppWidgetProvider() {
             allChecked -> {
                 views.setInt(R.id.widget_root, "setBackgroundResource", R.drawable.widget_bg_ready)
                 views.setImageViewResource(R.id.widget_icon, R.drawable.ic_widget_ready)
-                views.setTextViewText(R.id.widget_title, "Alles geprüft")
+                views.setTextViewText(R.id.widget_title, "${homePrefix}Alles geprüft")
                 views.setTextColor(R.id.widget_title, Color.parseColor("#14532D"))
                 views.setTextViewText(R.id.widget_timestamp, "Zuletzt: $formattedTime")
                 views.setTextColor(R.id.widget_timestamp, Color.parseColor("#166534"))
@@ -110,7 +125,7 @@ class LeavingCheckWidgetProvider : AppWidgetProvider() {
             else -> {
                 views.setInt(R.id.widget_root, "setBackgroundResource", R.drawable.widget_bg_pending)
                 views.setImageViewResource(R.id.widget_icon, R.drawable.ic_widget_pending)
-                views.setTextViewText(R.id.widget_title, "${openItems.size} von $total offen")
+                views.setTextViewText(R.id.widget_title, "$homePrefix${openItems.size} von $total offen")
                 views.setTextColor(R.id.widget_title, Color.parseColor("#78350F"))
                 views.setTextViewText(R.id.widget_timestamp, "Zuletzt: $formattedTime")
                 views.setTextColor(R.id.widget_timestamp, Color.parseColor("#92400E"))
@@ -120,15 +135,15 @@ class LeavingCheckWidgetProvider : AppWidgetProvider() {
         if (isExpanded) {
             views.setViewVisibility(R.id.widget_expanded_container, View.VISIBLE)
             val detailText = when {
-                total == 0 -> "Lege Prüfpunkte an oder scanne einen NFC-Sticker."
-                allChecked -> "Alle $total Punkte bestätigt – bereit zum Gehen."
+                total == 0 -> "Lege Prüfpunkte für ${snapshot.activeHomeName} an oder scanne einen NFC-Sticker."
+                allChecked -> "Alle $total Punkte in „${snapshot.activeHomeName}“ bestätigt."
                 else -> openItems.take(3).joinToString(separator = "\n") { "• ${it.title}" } +
                     if (openItems.size > 3) "\n+ ${openItems.size - 3} weitere" else ""
             }
             views.setTextViewText(R.id.widget_details, detailText)
             views.setTextViewText(
                 R.id.widget_footer_hint,
-                if (allChecked) "$checked/$total erledigt · App öffnen" else "Tippen zum Abhaken"
+                if (allChecked) "$checked/$total erledigt · App öffnen" else "${snapshot.activeHomeName} · Tippen zum Abhaken"
             )
         } else {
             views.setViewVisibility(R.id.widget_expanded_container, View.GONE)

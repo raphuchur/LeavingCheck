@@ -11,11 +11,9 @@ enum class AppThemeMode {
 
 @Serializable
 data class AppSettingsState(
-    val homeWifiSsid: String? = null,
+    val activeHomeId: String = DEFAULT_HOME_ID,
     val homeWifiResetEnabled: Boolean = true,
     val minAwayMinutesForReset: Int = 10,
-    val wasAwayFromHomeWifi: Boolean = false,
-    val leftHomeWifiTimestamp: Long? = null,
     val dailyTimeResetEnabled: Boolean = false,
     val dailyResetTime: String = "04:00",
     val lastDailyResetDate: String? = null,

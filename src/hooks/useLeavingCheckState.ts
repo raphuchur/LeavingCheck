@@ -1,33 +1,65 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityLogEntry,
   AppSettingsState,
   AppThemeMode,
   CheckItem,
+  HomeProfile,
   NfcWriteState,
+  SharedNfcTagPayload,
   WifiPermissionState,
 } from '../types/leavingCheck';
 
-const STORAGE_KEY_ITEMS = 'leavingcheck_items_v1';
-const STORAGE_KEY_SETTINGS = 'leavingcheck_settings_v3';
+const STORAGE_KEY_HOMES = 'leavingcheck_homes_v1';
+const STORAGE_KEY_ITEMS = 'leavingcheck_items_v2';
+const STORAGE_KEY_SETTINGS = 'leavingcheck_settings_v4';
+
+const MY_HOME_ID = 'home-mine';
+const PARTNER_HOME_ID = 'home-partner';
+
+const DEFAULT_HOMES: HomeProfile[] = [
+  {
+    id: MY_HOME_ID,
+    shareKey: 'home0001',
+    name: 'Mein Zuhause',
+    wifiSsids: ['FRITZ!Box-Zuhause'],
+    wasAwayFromWifi: false,
+    leftWifiTimestamp: null,
+    lastAutoResetTimestamp: null,
+  },
+  {
+    id: PARTNER_HOME_ID,
+    shareKey: 'julia202',
+    name: 'Bei Freundin',
+    wifiSsids: ['Vodafone-Julia'],
+    wasAwayFromWifi: true,
+    leftWifiTimestamp: Date.now() - 1000 * 60 * 45,
+    lastAutoResetTimestamp: null,
+  },
+];
 
 const DEFAULT_STARTER_ITEMS: CheckItem[] = [
   {
     id: 'starter-herd',
+    homeId: MY_HOME_ID,
     title: 'Herd aus',
     nfcTagUid: '04:A2:3F:19:8C:55:80',
+    nfcTagProgrammed: true,
     isChecked: false,
     lastCheckedTimestamp: Date.now() - 1000 * 60 * 145,
   },
   {
     id: 'starter-fenster',
+    homeId: MY_HOME_ID,
     title: 'Fenster geschlossen',
     nfcTagUid: '04:B9:71:02:4E:12:80',
+    nfcTagProgrammed: true,
     isChecked: true,
     lastCheckedTimestamp: Date.now() - 1000 * 60 * 12,
   },
   {
     id: 'starter-tuer',
+    homeId: MY_HOME_ID,
     title: 'Wohnungstür abgeschlossen',
     nfcTagUid: '04:C4:11:88:3A:9F:80',
     isChecked: false,
@@ -35,7 +67,34 @@ const DEFAULT_STARTER_ITEMS: CheckItem[] = [
   },
   {
     id: 'starter-schluessel',
+    homeId: MY_HOME_ID,
     title: 'Schlüssel & Geldbörse',
+    nfcTagUid: null,
+    isChecked: false,
+    lastCheckedTimestamp: null,
+  },
+  {
+    id: 'partner-herd',
+    homeId: PARTNER_HOME_ID,
+    title: 'Herd & Kaffeemaschine aus',
+    nfcTagUid: '04:D8:22:41:7A:10:80',
+    nfcTagProgrammed: true,
+    isChecked: true,
+    lastCheckedTimestamp: Date.now() - 1000 * 60 * 90,
+  },
+  {
+    id: 'partner-balkon',
+    homeId: PARTNER_HOME_ID,
+    title: 'Balkontür zu',
+    nfcTagUid: '04:E5:90:31:5B:44:80',
+    nfcTagProgrammed: true,
+    isChecked: false,
+    lastCheckedTimestamp: Date.now() - 1000 * 60 * 95,
+  },
+  {
+    id: 'partner-schluessel',
+    homeId: PARTNER_HOME_ID,
+    title: 'Schlüssel & Ladekabel',
     nfcTagUid: null,
     isChecked: false,
     lastCheckedTimestamp: null,
@@ -43,11 +102,9 @@ const DEFAULT_STARTER_ITEMS: CheckItem[] = [
 ];
 
 const DEFAULT_SETTINGS: AppSettingsState = {
-  homeWifiSsid: 'FRITZ!Box-Zuhause',
+  activeHomeId: MY_HOME_ID,
   homeWifiResetEnabled: true,
   minAwayMinutesForReset: 10,
-  wasAwayFromHomeWifi: false,
-  leftHomeWifiTimestamp: null,
   dailyTimeResetEnabled: false,
   dailyResetTime: '04:00',
   lastDailyResetDate: null,
@@ -55,33 +112,65 @@ const DEFAULT_SETTINGS: AppSettingsState = {
   themeMode: 'system',
 };
 
-function loadInitialItems(): CheckItem[] {
+function createId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `lc-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+}
+
+function createShareKey(): string {
+  return createId().replace(/-/g, '').slice(0, 8).toLowerCase();
+}
+
+function loadInitialHomes(): HomeProfile[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_HOMES);
+    if (!raw) return DEFAULT_HOMES;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+  } catch {
+    // Fallback
+  }
+  return DEFAULT_HOMES;
+}
+
+function loadInitialItems(homes: HomeProfile[]): CheckItem[] {
+  const validHomeIds = new Set(homes.map((h) => h.id));
+  const fallbackId = homes[0]?.id ?? MY_HOME_ID;
   try {
     const raw = localStorage.getItem(STORAGE_KEY_ITEMS);
     if (!raw) return DEFAULT_STARTER_ITEMS;
     const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed)) return parsed;
+    if (Array.isArray(parsed)) {
+      return parsed.map((item) => ({
+        ...item,
+        homeId: item.homeId && validHomeIds.has(item.homeId) ? item.homeId : fallbackId,
+      }));
+    }
   } catch {
     // Fallback
   }
   return DEFAULT_STARTER_ITEMS;
 }
 
-function loadInitialSettings(): AppSettingsState {
+function loadInitialSettings(homes: HomeProfile[]): AppSettingsState {
+  const fallbackId = homes[0]?.id ?? MY_HOME_ID;
   try {
     const raw = localStorage.getItem(STORAGE_KEY_SETTINGS);
-    if (!raw) return DEFAULT_SETTINGS;
+    if (!raw) return { ...DEFAULT_SETTINGS, activeHomeId: fallbackId };
     const parsed = JSON.parse(raw);
     if (parsed && typeof parsed === 'object') {
-      return {
-        ...DEFAULT_SETTINGS,
-        ...parsed,
-      };
+      const merged = { ...DEFAULT_SETTINGS, ...parsed };
+      if (!homes.some((h) => h.id === merged.activeHomeId)) {
+        merged.activeHomeId = fallbackId;
+      }
+      return merged;
     }
   } catch {
     // Fallback
   }
-  return DEFAULT_SETTINGS;
+  return { ...DEFAULT_SETTINGS, activeHomeId: fallbackId };
 }
 
 function getNextAutoNfcIndex(items: CheckItem[]): number {
@@ -96,13 +185,6 @@ function getNextAutoNfcIndex(items: CheckItem[]): number {
     }
   }
   return max + 1;
-}
-
-function createId(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID();
-  }
-  return `lc-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 }
 
 function triggerHapticFeedback(): void {
@@ -128,11 +210,32 @@ function hasReachedTimeOfDay(nowMillis: number, timeHHmm: string): boolean {
   return d.getHours() * 60 + d.getMinutes() >= targetH * 60 + targetM;
 }
 
+function matchesHomeWifi(home: HomeProfile, ssid: string | null): boolean {
+  const clean = ssid?.trim();
+  if (!clean) return false;
+  return home.wifiSsids.some((s) => s.trim().toLowerCase() === clean.toLowerCase());
+}
+
+function estimateNdefV2ByteCount(
+  itemId: string,
+  homeShareKey: string,
+  homeName: string,
+  itemTitle: string
+): number {
+  const payload = `2|${itemId.replace(/-/g, '').slice(0, 8)}|${homeShareKey.slice(0, 8)}|${homeName}|${itemTitle}`;
+  const payloadBytes = new TextEncoder().encode(payload).length;
+  // 77 Bytes fixed NDEF overhead (MIME header + type + AAR header + package name)
+  return Math.min(137, 77 + payloadBytes);
+}
+
 export function useLeavingCheckState() {
-  const [items, setItems] = useState<CheckItem[]>(loadInitialItems);
-  const [settings, setSettings] = useState<AppSettingsState>(loadInitialSettings);
+  const [homes, setHomes] = useState<HomeProfile[]>(loadInitialHomes);
+  const [allItems, setAllItems] = useState<CheckItem[]>(() => loadInitialItems(loadInitialHomes()));
+  const [settings, setSettings] = useState<AppSettingsState>(() =>
+    loadInitialSettings(loadInitialHomes())
+  );
   const [simulatedCurrentSsid, setSimulatedCurrentSsid] = useState<string | null>(
-    () => loadInitialSettings().homeWifiSsid ?? 'FRITZ!Box-Zuhause'
+    () => loadInitialHomes()[0]?.wifiSsids[0] ?? 'FRITZ!Box-Zuhause'
   );
   const [permissions, setPermissions] = useState<WifiPermissionState>({
     fineLocationGranted: true,
@@ -149,21 +252,41 @@ export function useLeavingCheckState() {
   const [webNfcActive, setWebNfcActive] = useState<boolean>(false);
 
   const snackbarTimerRef = useRef<number | null>(null);
-  const itemsRef = useRef<CheckItem[]>(items);
+  const homesRef = useRef<HomeProfile[]>(homes);
+  const itemsRef = useRef<CheckItem[]>(allItems);
   const settingsRef = useRef<AppSettingsState>(settings);
   const nfcWriteStateRef = useRef<NfcWriteState>(nfcWriteState);
 
-  itemsRef.current = items;
+  homesRef.current = homes;
+  itemsRef.current = allItems;
   settingsRef.current = settings;
   nfcWriteStateRef.current = nfcWriteState;
 
+  const activeHome = useMemo(
+    () => homes.find((h) => h.id === settings.activeHomeId) ?? homes[0],
+    [homes, settings.activeHomeId]
+  );
+
+  const items = useMemo(
+    () => allItems.filter((item) => item.homeId === activeHome.id),
+    [allItems, activeHome.id]
+  );
+
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY_ITEMS, JSON.stringify(items));
+      localStorage.setItem(STORAGE_KEY_HOMES, JSON.stringify(homes));
     } catch {
       // Ignore quota errors
     }
-  }, [items]);
+  }, [homes]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY_ITEMS, JSON.stringify(allItems));
+    } catch {
+      // Ignore quota errors
+    }
+  }, [allItems]);
 
   useEffect(() => {
     try {
@@ -181,7 +304,7 @@ export function useLeavingCheckState() {
     snackbarTimerRef.current = window.setTimeout(() => {
       setSnackbarMessage(null);
       snackbarTimerRef.current = null;
-    }, 3400);
+    }, 3600);
   }, []);
 
   const appendLog = useCallback((kind: ActivityLogEntry['kind'], message: string) => {
@@ -191,9 +314,153 @@ export function useLeavingCheckState() {
     ]);
   }, []);
 
+  const selectHome = useCallback(
+    (homeId: string) => {
+      const target = homesRef.current.find((h) => h.id === homeId);
+      if (!target) return;
+      setSettings((prev) => ({ ...prev, activeHomeId: homeId }));
+      setNfcWriteState({ status: 'idle' });
+      appendLog('check', `Manuell gewechselt zu „${target.name}“`);
+    },
+    [appendLog]
+  );
+
+  const addHome = useCallback(
+    (name: string, initialWifiSsid: string | null, addStarterItems: boolean = true) => {
+      const cleanName = name.trim();
+      if (!cleanName) return;
+      const cleanSsid = initialWifiSsid?.trim() || null;
+      const created: HomeProfile = {
+        id: createId(),
+        shareKey: createShareKey(),
+        name: cleanName,
+        wifiSsids: cleanSsid ? [cleanSsid] : [],
+        wasAwayFromWifi: false,
+        leftWifiTimestamp: null,
+        lastAutoResetTimestamp: null,
+      };
+
+      setHomes((prev) => [
+        ...prev.map((home) =>
+          cleanSsid
+            ? {
+                ...home,
+                wifiSsids: home.wifiSsids.filter(
+                  (s) => s.toLowerCase() !== cleanSsid.toLowerCase()
+                ),
+              }
+            : home
+        ),
+        created,
+      ]);
+
+      if (addStarterItems) {
+        const starter: CheckItem[] = [
+          'Herd aus',
+          'Fenster geschlossen',
+          'Wohnungstür abgeschlossen',
+          'Schlüssel & Geldbörse',
+        ].map((title) => ({
+          id: createId(),
+          homeId: created.id,
+          title,
+          nfcTagUid: null,
+          isChecked: false,
+          lastCheckedTimestamp: null,
+        }));
+        setAllItems((prev) => [...prev, ...starter]);
+      }
+
+      setSettings((prev) => ({ ...prev, activeHomeId: created.id }));
+      setNfcWriteState({ status: 'idle' });
+      showSnackbar(`Zuhause „${cleanName}“ angelegt`);
+      appendLog(
+        'wifi',
+        cleanSsid
+          ? `Neues Zuhause „${cleanName}“ mit WLAN „${cleanSsid}“ angelegt`
+          : `Neues Zuhause „${cleanName}“ angelegt`
+      );
+    },
+    [appendLog, showSnackbar]
+  );
+
+  const deleteHome = useCallback(
+    (homeId: string) => {
+      const currentHomes = homesRef.current;
+      if (currentHomes.length <= 1) {
+        showSnackbar('Mindestens ein Zuhause muss bestehen bleiben');
+        return;
+      }
+      const target = currentHomes.find((h) => h.id === homeId);
+      if (!target) return;
+      const remaining = currentHomes.filter((h) => h.id !== homeId);
+      setHomes(remaining);
+      setAllItems((prev) => prev.filter((item) => item.homeId !== homeId));
+      setSettings((prev) => ({
+        ...prev,
+        activeHomeId: prev.activeHomeId === homeId ? remaining[0].id : prev.activeHomeId,
+      }));
+      setNfcWriteState({ status: 'idle' });
+      showSnackbar(`Zuhause „${target.name}“ entfernt`);
+      appendLog('wifi', `Zuhause „${target.name}“ und dessen Checkliste entfernt`);
+    },
+    [appendLog, showSnackbar]
+  );
+
+  const addWifiSsidToHome = useCallback(
+    (homeId: string, rawSsid: string) => {
+      const cleanSsid = rawSsid.trim();
+      if (!cleanSsid) return;
+      const targetHome = homesRef.current.find((h) => h.id === homeId);
+      if (!targetHome) return;
+
+      setHomes((prev) =>
+        prev.map((home) => {
+          const filtered = home.wifiSsids.filter(
+            (s) => s.toLowerCase() !== cleanSsid.toLowerCase()
+          );
+          if (home.id === homeId) {
+            return {
+              ...home,
+              wifiSsids: [...filtered, cleanSsid],
+              wasAwayFromWifi: false,
+              leftWifiTimestamp: null,
+            };
+          }
+          return { ...home, wifiSsids: filtered };
+        })
+      );
+      showSnackbar(`WLAN „${cleanSsid}“ für „${targetHome.name}“ gespeichert`);
+      appendLog('wifi', `Heim-WLAN „${cleanSsid}“ zu „${targetHome.name}“ hinzugefügt`);
+    },
+    [appendLog, showSnackbar]
+  );
+
+  const removeWifiSsidFromHome = useCallback(
+    (homeId: string, ssid: string) => {
+      const targetHome = homesRef.current.find((h) => h.id === homeId);
+      if (!targetHome) return;
+      setHomes((prev) =>
+        prev.map((home) => {
+          if (home.id !== homeId) return home;
+          const remaining = home.wifiSsids.filter((s) => s.toLowerCase() !== ssid.toLowerCase());
+          return {
+            ...home,
+            wifiSsids: remaining,
+            wasAwayFromWifi: remaining.length === 0 ? false : home.wasAwayFromWifi,
+            leftWifiTimestamp: remaining.length === 0 ? null : home.leftWifiTimestamp,
+          };
+        })
+      );
+      showSnackbar(`WLAN „${ssid}“ entfernt`);
+      appendLog('wifi', `WLAN „${ssid}“ von „${targetHome.name}“ entfernt`);
+    },
+    [appendLog, showSnackbar]
+  );
+
   const toggleItem = useCallback((id: string) => {
     const now = Date.now();
-    setItems((prev) =>
+    setAllItems((prev) =>
       prev.map((item) => {
         if (item.id !== id) return item;
         const nextChecked = !item.isChecked;
@@ -210,15 +477,18 @@ export function useLeavingCheckState() {
     (title: string) => {
       const trimmed = title.trim();
       if (!trimmed) return;
+      const activeId = settingsRef.current.activeHomeId;
+      const home = homesRef.current.find((h) => h.id === activeId) ?? homesRef.current[0];
       const newItem: CheckItem = {
         id: createId(),
+        homeId: home.id,
         title: trimmed,
         nfcTagUid: null,
         isChecked: false,
         lastCheckedTimestamp: null,
       };
-      setItems((prev) => [...prev, newItem]);
-      appendLog('check', `Punkt „${trimmed}“ hinzugefügt`);
+      setAllItems((prev) => [...prev, newItem]);
+      appendLog('check', `Punkt „${trimmed}“ zu „${home.name}“ hinzugefügt`);
     },
     [appendLog]
   );
@@ -227,7 +497,7 @@ export function useLeavingCheckState() {
     (id: string, newTitle: string) => {
       const trimmed = newTitle.trim();
       if (!trimmed) return;
-      setItems((prev) =>
+      setAllItems((prev) =>
         prev.map((item) => (item.id === id ? { ...item, title: trimmed } : item))
       );
       appendLog('check', `Punkt in „${trimmed}“ umbenannt`);
@@ -238,7 +508,7 @@ export function useLeavingCheckState() {
   const deleteItem = useCallback(
     (id: string) => {
       const target = itemsRef.current.find((item) => item.id === id);
-      setItems((prev) => prev.filter((item) => item.id !== id));
+      setAllItems((prev) => prev.filter((item) => item.id !== id));
       if (target) {
         appendLog('check', `Punkt „${target.title}“ gelöscht`);
       }
@@ -249,7 +519,7 @@ export function useLeavingCheckState() {
   const unlinkNfcTag = useCallback(
     (id: string) => {
       const target = itemsRef.current.find((item) => item.id === id);
-      setItems((prev) =>
+      setAllItems((prev) =>
         prev.map((item) =>
           item.id === id ? { ...item, nfcTagUid: null, nfcTagProgrammed: false } : item
         )
@@ -263,24 +533,42 @@ export function useLeavingCheckState() {
   );
 
   const startNfcWrite = useCallback((item: CheckItem) => {
-    setNfcWriteState({ status: 'ready', itemId: item.id, itemTitle: item.title });
+    const homeName =
+      homesRef.current.find((h) => h.id === item.homeId)?.name ?? homesRef.current[0].name;
+    setNfcWriteState({
+      status: 'ready',
+      itemId: item.id,
+      itemTitle: item.title,
+      homeName,
+    });
   }, []);
 
   const createItemAndStartNfcWrite = useCallback(
     (title: string) => {
       const trimmed = title.trim();
       if (!trimmed) return;
+      const activeId = settingsRef.current.activeHomeId;
+      const home = homesRef.current.find((h) => h.id === activeId) ?? homesRef.current[0];
       const created: CheckItem = {
         id: createId(),
+        homeId: home.id,
         title: trimmed,
         nfcTagUid: null,
         nfcTagProgrammed: false,
         isChecked: false,
         lastCheckedTimestamp: null,
       };
-      setItems((prev) => [...prev, created]);
-      setNfcWriteState({ status: 'ready', itemId: created.id, itemTitle: created.title });
-      appendLog('check', `Punkt „${trimmed}“ angelegt & für NFC-Tag-Schreiben ausgewählt`);
+      setAllItems((prev) => [...prev, created]);
+      setNfcWriteState({
+        status: 'ready',
+        itemId: created.id,
+        itemTitle: created.title,
+        homeName: home.name,
+      });
+      appendLog(
+        'check',
+        `Punkt „${trimmed}“ (${home.name}) angelegt & für NFC-v2-Schreiben ausgewählt`
+      );
     },
     [appendLog]
   );
@@ -290,20 +578,37 @@ export function useLeavingCheckState() {
   }, []);
 
   const manualResetAll = useCallback(() => {
-    setItems((prev) => prev.map((item) => ({ ...item, isChecked: false })));
-    showSnackbar('Checkliste manuell zurückgesetzt');
-    appendLog('reset', 'Manueller Reset aller Prüfpunkte (Zeitstempel erhalten)');
+    const activeId = settingsRef.current.activeHomeId;
+    const home = homesRef.current.find((h) => h.id === activeId) ?? homesRef.current[0];
+    setAllItems((prev) =>
+      prev.map((item) => (item.homeId === home.id ? { ...item, isChecked: false } : item))
+    );
+    showSnackbar(`Checkliste „${home.name}“ zurückgesetzt`);
+    appendLog('reset', `Manueller Reset für „${home.name}“ (Zeitstempel erhalten)`);
   }, [appendLog, showSnackbar]);
 
   const handleNfcScan = useCallback(
-    (rawUid: string, options?: { fromClosedApp?: boolean }) => {
+    (
+      rawUid: string,
+      options?: { fromClosedApp?: boolean; sharedPayload?: SharedNfcTagPayload }
+    ) => {
       const normalizedUid = rawUid.trim().toUpperCase();
       if (!normalizedUid) return;
 
       const writeState = nfcWriteStateRef.current;
-      if (writeState.status === 'ready' && !options?.fromClosedApp) {
+      if (writeState.status === 'ready' && !options?.fromClosedApp && !options?.sharedPayload) {
         triggerHapticFeedback();
-        setItems((prev) =>
+        const targetItem = itemsRef.current.find((i) => i.id === writeState.itemId);
+        const targetHome =
+          homesRef.current.find((h) => h.id === targetItem?.homeId) ?? homesRef.current[0];
+        const byteCount = estimateNdefV2ByteCount(
+          writeState.itemId,
+          targetHome.shareKey,
+          targetHome.name,
+          writeState.itemTitle
+        );
+
+        setAllItems((prev) =>
           prev.map((item) => {
             if (item.id === writeState.itemId) {
               return { ...item, nfcTagUid: normalizedUid, nfcTagProgrammed: true };
@@ -317,26 +622,125 @@ export function useLeavingCheckState() {
         setNfcWriteState({
           status: 'success',
           itemTitle: writeState.itemTitle,
+          homeName: targetHome.name,
           tagUidHex: normalizedUid,
+          byteCount,
         });
-        showSnackbar(`✓ NFC-Sticker für „${writeState.itemTitle}“ beschrieben (NDEF + AAR)`);
+        showSnackbar(
+          `✓ NFC-Sticker für „${writeState.itemTitle}“ (${targetHome.name}) beschrieben (${byteCount} Bytes)`
+        );
         appendLog(
           'nfc',
-          `Tag (${normalizedUid}) beschrieben → MIME + AAR com.leavingcheck.app für „${writeState.itemTitle}“`
+          `Tag (${normalizedUid}) im Offline-v2-Format (${byteCount} Bytes) + AAR für „${writeState.itemTitle}“ (${targetHome.name}) beschrieben`
         );
         return;
       }
 
       const now = Date.now();
+      const currentHomes = homesRef.current;
       const currentItems = itemsRef.current;
+      const currentActiveId = settingsRef.current.activeHomeId;
+      const payload = options?.sharedPayload;
+
+      triggerHapticFeedback();
+
+      // 1. Offline-v2 Partner-Tag auflösen
+      if (payload) {
+        let updatedHomes = currentHomes;
+        let createdHome = false;
+        let targetHome =
+          currentHomes.find(
+            (h) => h.shareKey.toLowerCase() === payload.homeShareKey.toLowerCase()
+          ) ??
+          currentHomes.find((h) => h.name.toLowerCase() === payload.homeName.toLowerCase());
+
+        if (!targetHome) {
+          targetHome = {
+            id: createId(),
+            shareKey: payload.homeShareKey,
+            name: payload.homeName,
+            wifiSsids: [],
+            wasAwayFromWifi: false,
+            leftWifiTimestamp: null,
+            lastAutoResetTimestamp: null,
+          };
+          updatedHomes = [...currentHomes, targetHome];
+          createdHome = true;
+          setHomes(updatedHomes);
+        }
+
+        const existingInHome =
+          currentItems.find(
+            (item) =>
+              item.homeId === targetHome!.id &&
+              (item.nfcTagUid?.toUpperCase() === normalizedUid ||
+                item.title.toLowerCase() === payload.itemTitle.toLowerCase())
+          ) ?? null;
+
+        setSettings((prev) => ({ ...prev, activeHomeId: targetHome!.id }));
+
+        if (existingInHome) {
+          setAllItems((prev) =>
+            prev.map((item) =>
+              item.id === existingInHome.id
+                ? {
+                    ...item,
+                    isChecked: true,
+                    lastCheckedTimestamp: now,
+                    nfcTagUid: normalizedUid,
+                    nfcTagProgrammed: true,
+                  }
+                : item.nfcTagUid?.toUpperCase() === normalizedUid
+                  ? { ...item, nfcTagUid: null, nfcTagProgrammed: false }
+                  : item
+            )
+          );
+          showSnackbar(
+            `App per AAR gestartet · ✓ ${existingInHome.title} (${targetHome.name}) per NFC bestätigt`
+          );
+          appendLog(
+            'nfc',
+            `Offline-v2-Tag (${normalizedUid}) → Zuhause „${targetHome.name}“ aktiviert & „${existingInHome.title}“ abgehakt`
+          );
+        } else {
+          const created: CheckItem = {
+            id: createId(),
+            homeId: targetHome.id,
+            title: payload.itemTitle,
+            nfcTagUid: normalizedUid,
+            nfcTagProgrammed: true,
+            isChecked: true,
+            lastCheckedTimestamp: now,
+          };
+          setAllItems((prev) => [...prev, created]);
+          showSnackbar(
+            createdHome
+              ? `✓ Neues Zuhause „${targetHome.name}“ & „${created.title}“ offline übernommen`
+              : `✓ „${created.title}“ (${targetHome.name}) vom Partner-Tag übernommen & abgehakt`
+          );
+          appendLog(
+            'nfc',
+            `Partner-Tag (${normalizedUid}) offline dekodiert → ${
+              createdHome ? `Zuhause „${targetHome.name}“ + ` : ''
+            }„${created.title}“ angelegt & bestätigt (ohne Umbenennen-Dialog)`
+          );
+        }
+        return;
+      }
+
+      // 2. Bekannter lokaler Sticker (wechselt automatisch ins richtige Zuhause!)
       const existing = currentItems.find(
         (item) => item.nfcTagUid?.toUpperCase() === normalizedUid
       );
 
-      triggerHapticFeedback();
-
       if (existing) {
-        setItems((prev) =>
+        const targetHome =
+          currentHomes.find((h) => h.id === existing.homeId) ?? currentHomes[0];
+        const switchedHome = targetHome.id !== currentActiveId;
+        if (switchedHome) {
+          setSettings((prev) => ({ ...prev, activeHomeId: targetHome.id }));
+        }
+        setAllItems((prev) =>
           prev.map((item) =>
             item.id === existing.id
               ? { ...item, isChecked: true, lastCheckedTimestamp: now }
@@ -344,27 +748,33 @@ export function useLeavingCheckState() {
           )
         );
         const prefix = options?.fromClosedApp ? 'App per AAR gestartet · ' : '';
-        showSnackbar(`${prefix}✓ ${existing.title} per NFC bestätigt`);
+        const homeTag = currentHomes.length > 1 ? ` (${targetHome.name})` : '';
+        showSnackbar(`${prefix}✓ ${existing.title}${homeTag} per NFC bestätigt`);
         appendLog(
           'nfc',
           options?.fromClosedApp
-            ? `Hintergrund-Start per AAR (${normalizedUid}) → LeavingCheck geöffnet & „${existing.title}“ abgehakt`
-            : `Bekannter Sticker (${normalizedUid}) → „${existing.title}“ bestätigt`
+            ? `Hintergrund-Start per AAR (${normalizedUid}) → „${targetHome.name}“ geöffnet & „${existing.title}“ abgehakt`
+            : `Bekannter Sticker (${normalizedUid}) → „${existing.title}“ (${targetHome.name}) bestätigt`
         );
       } else {
-        const autoIndex = getNextAutoNfcIndex(currentItems);
+        const activeHomeObj =
+          currentHomes.find((h) => h.id === currentActiveId) ?? currentHomes[0];
+        const autoIndex = getNextAutoNfcIndex(
+          currentItems.filter((item) => item.homeId === activeHomeObj.id)
+        );
         const created: CheckItem = {
           id: createId(),
+          homeId: activeHomeObj.id,
           title: `NFC-Check #${autoIndex}`,
           nfcTagUid: normalizedUid,
           isChecked: true,
           lastCheckedTimestamp: now,
         };
-        setItems((prev) => [...prev, created]);
+        setAllItems((prev) => [...prev, created]);
         setPendingNewNfcItem(created);
         appendLog(
           'nfc',
-          `Neuer Sticker (${normalizedUid}) → automatisch als „${created.title}“ angelegt`
+          `Neuer Sticker (${normalizedUid}) → in „${activeHomeObj.name}“ als „${created.title}“ angelegt`
         );
       }
     },
@@ -380,7 +790,7 @@ export function useLeavingCheckState() {
       setPendingNewNfcItem(null);
 
       if (trimmed) {
-        setItems((prev) =>
+        setAllItems((prev) =>
           prev.map((item) => (item.id === targetId ? { ...item, title: trimmed } : item))
         );
         showSnackbar(`✓ ${trimmed} per NFC angelegt & bestätigt`);
@@ -399,26 +809,6 @@ export function useLeavingCheckState() {
     showSnackbar(`✓ ${fallbackTitle} automatisch gespeichert`);
     appendLog('nfc', `Dialog abgebrochen → „${fallbackTitle}“ beibehalten`);
   }, [appendLog, pendingNewNfcItem, showSnackbar]);
-
-  const saveHomeWifiSsid = useCallback(
-    (ssid: string | null) => {
-      const clean = ssid?.trim() || null;
-      setSettings((prev) => ({
-        ...prev,
-        homeWifiSsid: clean,
-        wasAwayFromHomeWifi: false,
-        leftHomeWifiTimestamp: null,
-      }));
-      if (clean) {
-        showSnackbar(`Heim-WLAN „${clean}“ gespeichert`);
-        appendLog('wifi', `Heim-WLAN auf „${clean}“ gesetzt`);
-      } else {
-        showSnackbar('Heim-WLAN entfernt');
-        appendLog('wifi', 'Heim-WLAN-Konfiguration entfernt');
-      }
-    },
-    [appendLog, showSnackbar]
-  );
 
   const toggleHomeWifiReset = useCallback(
     (enabled: boolean) => {
@@ -464,80 +854,133 @@ export function useLeavingCheckState() {
 
   const evaluateAutoResetRules = useCallback(
     (ssidToEvaluate: string | null, sourceLabel: string, nowMillis: number = Date.now()) => {
-      const current = settingsRef.current;
-      const nextSettings: AppSettingsState = { ...current };
-      let resetReason: string | null = null;
+      const currentSettings = settingsRef.current;
+      const currentHomes = homesRef.current;
+      const nextSettings: AppSettingsState = { ...currentSettings };
+      let dailyResetTriggered = false;
+      let resetHomeName: string | null = null;
+      let resetHomeId: string | null = null;
+      let switchedHomeName: string | null = null;
+      let blockedShortAwayMsg: string | null = null;
 
-      // 1. Täglicher Uhrzeit-Reset
-      if (current.dailyTimeResetEnabled) {
+      // 1. Täglicher Uhrzeit-Reset (alle Zuhause)
+      if (currentSettings.dailyTimeResetEnabled) {
         const todayKey = formatDateKey(nowMillis);
         if (
-          current.lastDailyResetDate !== todayKey &&
-          hasReachedTimeOfDay(nowMillis, current.dailyResetTime)
+          currentSettings.lastDailyResetDate !== todayKey &&
+          hasReachedTimeOfDay(nowMillis, currentSettings.dailyResetTime)
         ) {
           nextSettings.lastDailyResetDate = todayKey;
           nextSettings.lastAutoResetTimestamp = nowMillis;
-          resetReason = `Täglicher Uhrzeit-Reset (${current.dailyResetTime} Uhr)`;
+          dailyResetTriggered = true;
         }
       }
 
-      // 2. Heim-WLAN-Rückkehr-Reset mit Mindest-Abwesenheitszeit (Karenzzeit)
-      const homeSsid = current.homeWifiSsid?.trim();
-      if (homeSsid) {
-        const effectiveSsid = permissions.fineLocationGranted ? ssidToEvaluate : null;
-        const isOnHomeWifi = effectiveSsid !== null && effectiveSsid === homeSsid;
+      // 2. Pro-Zuhause WLAN-Erkennung & Rückkehr-Reset mit Karenzzeit
+      const effectiveSsid = permissions.fineLocationGranted ? ssidToEvaluate : null;
+      const matchedHome =
+        effectiveSsid !== null
+          ? currentHomes.find((home) => matchesHomeWifi(home, effectiveSsid)) ?? null
+          : null;
 
-        if (!isOnHomeWifi) {
-          nextSettings.wasAwayFromHomeWifi = true;
-          if (nextSettings.leftHomeWifiTimestamp === null) {
-            nextSettings.leftHomeWifiTimestamp = nowMillis;
-          }
-          appendLog(
-            'wifi',
-            `${sourceLabel}: Heim-WLAN verlassen (${effectiveSsid ?? 'Mobilfunk / Kein WLAN'}) → Timer gestartet (kein Reset unterwegs)`
-          );
-        } else {
-          if (current.wasAwayFromHomeWifi && current.homeWifiResetEnabled) {
+      if (matchedHome && matchedHome.id !== nextSettings.activeHomeId) {
+        nextSettings.activeHomeId = matchedHome.id;
+        switchedHomeName = matchedHome.name;
+      }
+
+      const nextHomes = currentHomes.map((home) => {
+        if (home.wifiSsids.length === 0) return home;
+        if (matchedHome && home.id === matchedHome.id) {
+          let lastResetTs = home.lastAutoResetTimestamp;
+          if (home.wasAwayFromWifi && currentSettings.homeWifiResetEnabled) {
             const elapsedMinutes =
-              current.leftHomeWifiTimestamp !== null
-                ? Math.floor(Math.max(0, nowMillis - current.leftHomeWifiTimestamp) / 60_000)
+              home.leftWifiTimestamp !== null
+                ? Math.floor(Math.max(0, nowMillis - home.leftWifiTimestamp) / 60_000)
                 : Number.MAX_SAFE_INTEGER;
 
             if (
-              current.minAwayMinutesForReset === 0 ||
-              elapsedMinutes >= current.minAwayMinutesForReset
+              currentSettings.minAwayMinutesForReset === 0 ||
+              elapsedMinutes >= currentSettings.minAwayMinutesForReset
             ) {
+              lastResetTs = nowMillis;
               nextSettings.lastAutoResetTimestamp = nowMillis;
-              resetReason =
-                resetReason ??
-                `Rückkehr ins Heim-WLAN „${homeSsid}“ (${elapsedMinutes} Min. weg)`;
+              resetHomeName = home.name;
+              resetHomeId = home.id;
             } else {
-              showSnackbar(
-                `Nur ${elapsedMinutes} Min. weg (< ${current.minAwayMinutesForReset} Min. Karenzzeit) – Haken bleiben erhalten`
-              );
+              blockedShortAwayMsg = `Nur ${elapsedMinutes} Min. weg von „${home.name}“ (< ${currentSettings.minAwayMinutesForReset} Min. Karenzzeit) – Haken bleiben erhalten`;
               appendLog(
                 'wifi',
-                `${sourceLabel}: Rückkehr nach ${elapsedMinutes} Min. (< ${current.minAwayMinutesForReset} Min. Karenzzeit) → kein Reset`
+                `${sourceLabel}: Rückkehr in „${home.name}“ nach ${elapsedMinutes} Min. (< ${currentSettings.minAwayMinutesForReset} Min.) → kein Reset`
               );
             }
-          } else if (!resetReason) {
-            appendLog(
-              'wifi',
-              `${sourceLabel}: Weiterhin im Heim-WLAN „${homeSsid}“ (wasAway = false) → kein Dauer-Reset`
-            );
           }
-          nextSettings.wasAwayFromHomeWifi = false;
-          nextSettings.leftHomeWifiTimestamp = null;
+          return {
+            ...home,
+            wasAwayFromWifi: false,
+            leftWifiTimestamp: null,
+            lastAutoResetTimestamp: lastResetTs,
+          };
         }
-      }
 
+        // Dieses Zuhause ist aktuell NICHT verbunden -> Abwesenheitstimer starten
+        return {
+          ...home,
+          wasAwayFromWifi: true,
+          leftWifiTimestamp: home.leftWifiTimestamp ?? nowMillis,
+        };
+      });
+
+      setHomes(nextHomes);
       setSettings(nextSettings);
 
-      if (resetReason) {
-        setItems((prev) => prev.map((item) => ({ ...item, isChecked: false })));
-        showSnackbar(`${resetReason} – Checkliste zurückgesetzt`);
-        appendLog('reset', `${sourceLabel}: ${resetReason} → alle Haken zurückgesetzt`);
+      if (dailyResetTriggered) {
+        setAllItems((prev) => prev.map((item) => ({ ...item, isChecked: false })));
+        showSnackbar(
+          `Täglicher Uhrzeit-Reset (${currentSettings.dailyResetTime} Uhr) – alle Zuhause zurückgesetzt`
+        );
+        appendLog(
+          'reset',
+          `${sourceLabel}: Täglicher Uhrzeit-Reset (${currentSettings.dailyResetTime} Uhr) → alle Zuhause zurückgesetzt`
+        );
         return true;
+      }
+
+      if (resetHomeId && resetHomeName) {
+        setAllItems((prev) =>
+          prev.map((item) => (item.homeId === resetHomeId ? { ...item, isChecked: false } : item))
+        );
+        showSnackbar(`Willkommen zurück in „${resetHomeName}“ – Checkliste zurückgesetzt`);
+        appendLog(
+          'reset',
+          `${sourceLabel}: Rückkehr ins WLAN „${effectiveSsid}“ → nur „${resetHomeName}“ zurückgesetzt`
+        );
+        return true;
+      }
+
+      if (blockedShortAwayMsg) {
+        showSnackbar(blockedShortAwayMsg);
+        return false;
+      }
+
+      if (switchedHomeName) {
+        showSnackbar(`Per WLAN gewechselt zu „${switchedHomeName}“`);
+        appendLog(
+          'wifi',
+          `${sourceLabel}: WLAN „${effectiveSsid}“ erkannt → automatisch zu „${switchedHomeName}“ gewechselt`
+        );
+        return false;
+      }
+
+      if (!matchedHome) {
+        appendLog(
+          'wifi',
+          `${sourceLabel}: Kein Heim-WLAN verbunden (${effectiveSsid ?? 'Mobilfunk'}) → Abwesenheitstimer aktiv (kein Reset unterwegs)`
+        );
+      } else {
+        appendLog(
+          'wifi',
+          `${sourceLabel}: Weiterhin im WLAN „${effectiveSsid}“ (${matchedHome.name}) → kein Dauer-Reset`
+        );
       }
 
       return false;
@@ -572,41 +1015,45 @@ export function useLeavingCheckState() {
   ]);
 
   const simulateShortTrashTrip = useCallback(() => {
-    const current = settingsRef.current;
-    const homeSsid = current.homeWifiSsid?.trim();
+    const currentSettings = settingsRef.current;
+    const targetHome =
+      homesRef.current.find((h) => h.id === currentSettings.activeHomeId) ?? homesRef.current[0];
+    const homeSsid = targetHome.wifiSsids[0];
     if (!homeSsid) {
-      showSnackbar('Bitte zuerst ein Heim-WLAN in den Einstellungen hinterlegen');
+      showSnackbar(`Bitte zuerst ein Heim-WLAN für „${targetHome.name}“ hinterlegen`);
       return;
     }
     const now = Date.now();
-    const shortAwayMinutes = Math.max(1, Math.min(3, current.minAwayMinutesForReset - 1));
-    settingsRef.current = {
-      ...current,
-      wasAwayFromHomeWifi: true,
-      leftHomeWifiTimestamp: now - shortAwayMinutes * 60_000,
-    };
+    const shortAwayMinutes = Math.max(1, Math.min(3, currentSettings.minAwayMinutesForReset - 1));
+    homesRef.current = homesRef.current.map((h) =>
+      h.id === targetHome.id
+        ? { ...h, wasAwayFromWifi: true, leftWifiTimestamp: now - shortAwayMinutes * 60_000 }
+        : h
+    );
     setSimulatedCurrentSsid(homeSsid);
     evaluateAutoResetRules(homeSsid, 'Kurz-Abwesenheit (Müll)', now);
   }, [evaluateAutoResetRules, showSnackbar]);
 
   const simulateFullTripReturn = useCallback(() => {
-    const current = settingsRef.current;
-    const homeSsid = current.homeWifiSsid?.trim();
+    const currentSettings = settingsRef.current;
+    const targetHome =
+      homesRef.current.find((h) => h.id === currentSettings.activeHomeId) ?? homesRef.current[0];
+    const homeSsid = targetHome.wifiSsids[0];
     if (!homeSsid) {
-      showSnackbar('Bitte zuerst ein Heim-WLAN in den Einstellungen hinterlegen');
+      showSnackbar(`Bitte zuerst ein Heim-WLAN für „${targetHome.name}“ hinterlegen`);
       return;
     }
-    if (!current.homeWifiResetEnabled) {
+    if (!currentSettings.homeWifiResetEnabled) {
       showSnackbar('Aktiviere zuerst „Reset bei Rückkehr ins Heim-WLAN“ in den Einstellungen');
       return;
     }
     const now = Date.now();
-    const awayMinutes = Math.max(current.minAwayMinutesForReset + 5, 15);
-    settingsRef.current = {
-      ...current,
-      wasAwayFromHomeWifi: true,
-      leftHomeWifiTimestamp: now - awayMinutes * 60_000,
-    };
+    const awayMinutes = Math.max(currentSettings.minAwayMinutesForReset + 5, 15);
+    homesRef.current = homesRef.current.map((h) =>
+      h.id === targetHome.id
+        ? { ...h, wasAwayFromWifi: true, leftWifiTimestamp: now - awayMinutes * 60_000 }
+        : h
+    );
     setSimulatedCurrentSsid(homeSsid);
     evaluateAutoResetRules(homeSsid, 'Rückkehr nach Ausflug', now);
   }, [evaluateAutoResetRules, showSnackbar]);
@@ -633,9 +1080,9 @@ export function useLeavingCheckState() {
   }, [evaluateAutoResetRules, showSnackbar, simulatedCurrentSsid]);
 
   const notifyWidgetOpenedApp = useCallback(() => {
-    showSnackbar('LeavingCheck über Homescreen-Widget geöffnet');
-    appendLog('check', 'Homescreen-Widget angetippt → App zum Abhaken geöffnet');
-  }, [appendLog, showSnackbar]);
+    showSnackbar(`LeavingCheck (${activeHome.name}) über Widget geöffnet`);
+    appendLog('check', `Homescreen-Widget („${activeHome.name}“) angetippt → App geöffnet`);
+  }, [activeHome.name, appendLog, showSnackbar]);
 
   const startWebNfcListener = useCallback(async () => {
     if (!webNfcSupported) {
@@ -667,16 +1114,21 @@ export function useLeavingCheckState() {
   }, [handleNfcScan, showSnackbar, webNfcSupported]);
 
   const resetDemoData = useCallback(() => {
-    setItems(DEFAULT_STARTER_ITEMS);
+    setHomes(DEFAULT_HOMES);
+    setAllItems(DEFAULT_STARTER_ITEMS);
     setSettings(DEFAULT_SETTINGS);
-    setSimulatedCurrentSsid(DEFAULT_SETTINGS.homeWifiSsid);
+    setSimulatedCurrentSsid(DEFAULT_HOMES[0].wifiSsids[0]);
     setPendingNewNfcItem(null);
-    showSnackbar('Beispiel-Checkliste wiederhergestellt');
-    appendLog('reset', 'Demo-Daten zurückgesetzt');
+    setNfcWriteState({ status: 'idle' });
+    showSnackbar('Beispiel-Zuhause & Checklisten wiederhergestellt');
+    appendLog('reset', 'Demo-Daten zurückgesetzt (Mein Zuhause + Bei Freundin)');
   }, [appendLog, showSnackbar]);
 
   return {
+    homes,
+    activeHome,
     items,
+    allItems,
     settings,
     simulatedCurrentSsid,
     permissions,
@@ -687,6 +1139,11 @@ export function useLeavingCheckState() {
     activityLog,
     webNfcSupported,
     webNfcActive,
+    selectHome,
+    addHome,
+    deleteHome,
+    addWifiSsidToHome,
+    removeWifiSsidFromHome,
     toggleItem,
     addItem,
     renameItem,
@@ -699,7 +1156,6 @@ export function useLeavingCheckState() {
     handleNfcScan,
     confirmNewNfcItemName,
     dismissNewNfcItemDialog,
-    saveHomeWifiSsid,
     toggleHomeWifiReset,
     setMinAwayMinutes,
     updateDailyTimeReset,

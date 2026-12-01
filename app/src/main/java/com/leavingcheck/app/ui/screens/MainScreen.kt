@@ -1,6 +1,7 @@
 package com.leavingcheck.app.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -36,6 +37,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.leavingcheck.app.data.CheckItem
 import com.leavingcheck.app.ui.components.AddOrRenameItemDialog
 import com.leavingcheck.app.ui.components.CheckItemRow
+import com.leavingcheck.app.ui.components.HomeSelectorBar
 import com.leavingcheck.app.ui.components.NewNfcTagNameDialog
 import com.leavingcheck.app.ui.components.SettingsBottomSheet
 import com.leavingcheck.app.ui.components.StatusSummaryCard
@@ -83,7 +85,7 @@ fun MainScreen(viewModel: LeavingCheckViewModel) {
                         IconButton(onClick = viewModel::onManualReset) {
                             Icon(
                                 imageVector = Icons.Rounded.Refresh,
-                                contentDescription = "Alle Punkte zurücksetzen"
+                                contentDescription = "Aktuelles Zuhause zurücksetzen"
                             )
                         }
                     }
@@ -137,56 +139,68 @@ fun MainScreen(viewModel: LeavingCheckViewModel) {
             }
         }
     ) { innerPadding ->
-        when (activeDestination) {
-            AppDestination.CHECKLIST -> {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding),
-                    contentPadding = PaddingValues(
-                        start = 16.dp,
-                        end = 16.dp,
-                        top = 8.dp,
-                        bottom = 88.dp
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    item(key = "status_summary_card") {
-                        StatusSummaryCard(
-                            checkedCount = uiState.checkedCount,
-                            totalCount = uiState.totalCount,
-                            modifier = Modifier.padding(bottom = 6.dp)
-                        )
-                    }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            HomeSelectorBar(
+                homes = uiState.homes,
+                activeHomeId = uiState.activeHome.id,
+                onSelectHome = viewModel::onSelectHome,
+                onManageHomesClick = { showSettingsSheet = true }
+            )
 
-                    items(items = uiState.items, key = { it.id }) { item ->
-                        CheckItemRow(
-                            item = item,
-                            onToggle = { viewModel.onToggleItem(item.id) },
-                            onRenameClick = { renameTarget = item },
-                            onUnlinkNfcClick = { viewModel.onUnlinkNfcTag(item.id) },
-                            onDeleteClick = { viewModel.onDeleteItem(item.id) }
-                        )
+            when (activeDestination) {
+                AppDestination.CHECKLIST -> {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = 4.dp,
+                            bottom = 88.dp
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        item(key = "status_summary_card") {
+                            StatusSummaryCard(
+                                checkedCount = uiState.checkedCount,
+                                totalCount = uiState.totalCount,
+                                homeName = uiState.activeHome.name,
+                                modifier = Modifier.padding(bottom = 6.dp)
+                            )
+                        }
+
+                        items(items = uiState.items, key = { it.id }) { item ->
+                            CheckItemRow(
+                                item = item,
+                                onToggle = { viewModel.onToggleItem(item.id) },
+                                onRenameClick = { renameTarget = item },
+                                onUnlinkNfcClick = { viewModel.onUnlinkNfcTag(item.id) },
+                                onDeleteClick = { viewModel.onDeleteItem(item.id) }
+                            )
+                        }
                     }
                 }
-            }
 
-            AppDestination.NFC_WRITER -> {
-                NfcTagWriterScreen(
-                    items = uiState.items,
-                    writeStatus = uiState.nfcWriteStatus,
-                    onSelectItemToWrite = viewModel::onStartNfcWrite,
-                    onRequestCreateItemToWrite = { showAddForNfcDialog = true },
-                    onCancelWrite = viewModel::onCancelNfcWrite,
-                    modifier = Modifier.padding(innerPadding)
-                )
+                AppDestination.NFC_WRITER -> {
+                    NfcTagWriterScreen(
+                        activeHomeName = uiState.activeHome.name,
+                        items = uiState.items,
+                        writeStatus = uiState.nfcWriteStatus,
+                        onSelectItemToWrite = viewModel::onStartNfcWrite,
+                        onRequestCreateItemToWrite = { showAddForNfcDialog = true },
+                        onCancelWrite = viewModel::onCancelNfcWrite
+                    )
+                }
             }
         }
     }
 
     if (showAddDialog) {
         AddOrRenameItemDialog(
-            title = "Neuer Prüfpunkt",
+            title = "Neuer Punkt (${uiState.activeHome.name})",
             initialValue = "",
             confirmLabel = "Hinzufügen",
             onDismiss = { showAddDialog = false },
@@ -199,7 +213,7 @@ fun MainScreen(viewModel: LeavingCheckViewModel) {
 
     if (showAddForNfcDialog) {
         AddOrRenameItemDialog(
-            title = "Neuer Punkt für NFC-Tag",
+            title = "Neuer NFC-Punkt (${uiState.activeHome.name})",
             initialValue = "",
             confirmLabel = "Anlegen & beschreiben",
             onDismiss = { showAddForNfcDialog = false },
@@ -233,8 +247,14 @@ fun MainScreen(viewModel: LeavingCheckViewModel) {
 
     if (showSettingsSheet) {
         SettingsBottomSheet(
+            homes = uiState.homes,
+            activeHomeId = uiState.activeHome.id,
             settings = uiState.settings,
-            onSaveSsid = viewModel::onSaveHomeWifiSsid,
+            onSelectHome = viewModel::onSelectHome,
+            onAddHome = viewModel::onAddHome,
+            onDeleteHome = viewModel::onDeleteHome,
+            onAddWifiSsidToHome = viewModel::onAddWifiSsidToHome,
+            onRemoveWifiSsidFromHome = viewModel::onRemoveWifiSsidFromHome,
             onToggleHomeWifiReset = viewModel::onToggleHomeWifiReset,
             onSelectMinAwayMinutes = viewModel::onSelectMinAwayMinutes,
             onUpdateDailyTimeReset = viewModel::onUpdateDailyTimeReset,

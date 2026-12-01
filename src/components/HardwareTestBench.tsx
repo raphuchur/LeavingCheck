@@ -10,6 +10,7 @@ import {
   RotateCcw,
   ShieldCheck,
   Smartphone,
+  Users,
   Wifi,
   WifiOff,
 } from 'lucide-react';
@@ -17,14 +18,19 @@ import {
   ActivityLogEntry,
   AppSettingsState,
   CheckItem,
+  HomeProfile,
   NfcWriteState,
+  SharedNfcTagPayload,
   WifiPermissionState,
 } from '../types/leavingCheck';
 import { generateRandomNfcUid } from '../utils/timeFormat';
 import { HomescreenWidgetPreview } from './HomescreenWidgetPreview';
 
 interface HardwareTestBenchProps {
+  homes: HomeProfile[];
+  activeHome: HomeProfile;
   items: CheckItem[];
+  allItems: CheckItem[];
   settings: AppSettingsState;
   simulatedCurrentSsid: string | null;
   permissions: WifiPermissionState;
@@ -33,7 +39,10 @@ interface HardwareTestBenchProps {
   webNfcSupported: boolean;
   webNfcActive: boolean;
   onWidgetClick: () => void;
-  onSimulateNfcScan: (uid: string, options?: { fromClosedApp?: boolean }) => void;
+  onSimulateNfcScan: (
+    uid: string,
+    options?: { fromClosedApp?: boolean; sharedPayload?: SharedNfcTagPayload }
+  ) => void;
   onStartWebNfc: () => void;
   onSwitchNetwork: (ssid: string | null) => void;
   onTriggerWorkManager: () => void;
@@ -45,7 +54,10 @@ interface HardwareTestBenchProps {
 }
 
 export function HardwareTestBench({
+  homes,
+  activeHome,
   items,
+  allItems,
   settings,
   simulatedCurrentSsid,
   permissions,
@@ -66,30 +78,52 @@ export function HardwareTestBench({
 }: HardwareTestBenchProps) {
   const [customUid, setCustomUid] = useState('');
 
-  const linkedItems = items.filter((item) => item.nfcTagUid !== null);
-  const homeSsidLabel = settings.homeWifiSsid ?? 'FRITZ!Box-Zuhause';
+  const linkedItems = allItems.filter((item) => item.nfcTagUid !== null);
+  const homeNameById = new Map(homes.map((h) => [h.id, h.name]));
 
   const networkPresets: { label: string; ssid: string | null }[] = [
-    { label: `${homeSsidLabel} (Heim-WLAN)`, ssid: homeSsidLabel },
+    ...homes.flatMap((home) =>
+      home.wifiSsids.map((ssid) => ({
+        label: `${ssid} (${home.name})`,
+        ssid,
+      }))
+    ),
     { label: 'Mobilfunk (5G)', ssid: null },
     { label: 'Café-WLAN (Fremd)', ssid: 'Cafe-Guest-5G' },
   ];
 
+  const handleSimulatePartnerTag = () => {
+    const partnerHome = homes.find((h) => h.id !== activeHome.id) ?? activeHome;
+    onSimulateNfcScan('04:FA:19:77:2C:88:80', {
+      fromClosedApp: true,
+      sharedPayload: {
+        homeShareKey: partnerHome.shareKey,
+        homeName: partnerHome.name,
+        itemTitle: 'Bügeleisen aus',
+      },
+    });
+  };
+
   return (
     <div className="space-y-6">
       {/* Section 0: Interactive Android Homescreen Widget Preview */}
-      <HomescreenWidgetPreview items={items} onWidgetClick={onWidgetClick} />
+      <HomescreenWidgetPreview
+        activeHomeName={activeHome.name}
+        hasMultipleHomes={homes.length > 1}
+        items={items}
+        onWidgetClick={onWidgetClick}
+      />
 
       {/* Section 1: NFC Sticker Simulator */}
       <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="text-base font-semibold text-slate-900 dark:text-slate-50">
-              NFC-Tag-Simulator
+              NFC-Tag-Simulator (Multi-Zuhause &amp; Partner-Sharing)
             </h2>
             <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-              Teste bekannte Sticker (sofortiger Haken + Vibration) oder halte einen neuen,
-              unbekannten Sticker dran (Auto-Create + fokussierter Dialog).
+              Tippe Sticker aus jedem Zuhause an (wechselt automatisch ins richtige Zuhause),
+              beschreibe neue Tags im v2-Format oder teste einen Partner-Tag.
             </p>
           </div>
           {webNfcSupported && (
@@ -107,13 +141,16 @@ export function HardwareTestBench({
         <div className="mt-5 space-y-4">
           {nfcWriteState.status === 'ready' && (
             <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-xs text-blue-900 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-100">
-              <strong>Schreibmodus aktiv für „{nfcWriteState.itemTitle}“:</strong> Klicke unten auf{' '}
-              <em>Leeren NFC-Sticker dranhalten</em> oder einen vorhandenen Sticker, um NDEF-Payload
-              + AAR (<code className="font-mono">com.leavingcheck.app</code>) zu schreiben.
+              <strong>
+                Schreibmodus aktiv für „{nfcWriteState.itemTitle}“ ({nfcWriteState.homeName}):
+              </strong>{' '}
+              Klicke unten auf <em>Leeren NFC-Sticker dranhalten</em> oder einen vorhandenen
+              Sticker, um NDEF v2 + AAR (<code className="font-mono">com.leavingcheck.app</code>)
+              zu schreiben.
             </div>
           )}
 
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
               onClick={() => onSimulateNfcScan(generateRandomNfcUid())}
@@ -122,9 +159,18 @@ export function HardwareTestBench({
               <Nfc className="h-4 w-4" />
               <span>
                 {nfcWriteState.status === 'ready'
-                  ? 'Leeren NFC-Sticker dranhalten & beschreiben'
+                  ? 'Leeren NFC-Sticker beschreiben'
                   : 'Unbekannten NFC-Sticker scannen'}
               </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleSimulatePartnerTag}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-xs font-medium text-blue-900 transition-colors hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-100 dark:hover:bg-blue-950"
+            >
+              <Users className="h-4 w-4" />
+              <span>Partner-Tag (v2) scannen</span>
             </button>
 
             <form
@@ -156,103 +202,114 @@ export function HardwareTestBench({
 
           <div className="border-t border-slate-100 pt-4 dark:border-slate-800">
             <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              Verknüpfte Sticker direkt antippen (bei AAR-Tags auch als Hintergrund-Start testbar)
+              Alle verknüpften Sticker (alle Zuhause – beim Antippen wird automatisch gewechselt)
             </p>
             {linkedItems.length === 0 ? (
               <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
-                Aktuell sind keine NFC-Sticker verknüpft. Beschreibe einen Tag im Tab „NFC-Tags“
-                oder scanne oben einen neuen Sticker.
+                Aktuell sind keine NFC-Sticker verknüpft. Beschreibe einen Tag im Tab „NFC-Tags“.
               </p>
             ) : (
               <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {linkedItems.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() =>
-                      item.nfcTagUid &&
-                      onSimulateNfcScan(item.nfcTagUid, {
-                        fromClosedApp: nfcWriteState.status !== 'ready' && Boolean(item.nfcTagProgrammed),
-                      })
-                    }
-                    className="flex min-h-[48px] items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-left transition-colors hover:border-blue-300 hover:bg-blue-50/60 dark:border-slate-800 dark:bg-slate-950/50 dark:hover:border-blue-800 dark:hover:bg-blue-950/30"
-                  >
-                    <div className="min-w-0">
-                      <div className="truncate text-sm font-medium text-slate-900 dark:text-slate-100">
-                        {item.title}
+                {linkedItems.map((item) => {
+                  const homeLabel = homeNameById.get(item.homeId) ?? 'Zuhause';
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() =>
+                        item.nfcTagUid &&
+                        onSimulateNfcScan(item.nfcTagUid, {
+                          fromClosedApp:
+                            nfcWriteState.status !== 'ready' && Boolean(item.nfcTagProgrammed),
+                        })
+                      }
+                      className="flex min-h-[52px] items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-left transition-colors hover:border-blue-300 hover:bg-blue-50/60 dark:border-slate-800 dark:bg-slate-950/50 dark:hover:border-blue-800 dark:hover:bg-blue-950/30"
+                    >
+                      <div className="min-w-0">
+                        <div className="truncate text-sm font-medium text-slate-900 dark:text-slate-100">
+                          {item.title}
+                        </div>
+                        <div className="truncate text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
+                          <span>{homeLabel}</span>
+                          <span aria-hidden="true"> · </span>
+                          <span className="font-mono">{item.nfcTagUid}</span>
+                          {item.nfcTagProgrammed ? ' · v2+AAR' : ''}
+                        </div>
                       </div>
-                      <div className="truncate font-mono text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
-                        {item.nfcTagUid}
-                        {item.nfcTagProgrammed ? ' · NDEF+AAR' : ''}
-                      </div>
-                    </div>
-                    <Nfc
-                      className="h-4 w-4 shrink-0 text-blue-700 dark:text-blue-400"
-                      aria-hidden="true"
-                    />
-                  </button>
-                ))}
+                      <Nfc
+                        className="h-4 w-4 shrink-0 text-blue-700 dark:text-blue-400"
+                        aria-hidden="true"
+                      />
+                    </button>
+                  );
+                })}
               </div>
             )}
           </div>
         </div>
       </section>
 
-      {/* Section 2: Home Wi-Fi Return (with Grace Period) & Daily Reset Simulator */}
+      {/* Section 2: Multi-Home Wi-Fi Return (with Grace Period) & Daily Reset Simulator */}
       <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
         <div>
           <h2 className="text-base font-semibold text-slate-900 dark:text-slate-50">
-            Heim-WLAN-Karenzzeit &amp; Uhrzeit-Reset testen
+            Mehr-Zuhause-WLAN &amp; getrennte Karenzzeit testen
           </h2>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-            Ein WLAN-Reset erfolgt erst bei Rückkehr ins Heim-WLAN nach Ablauf der Karenzzeit
-            (Standard: 10 Min.) – kurzes Müllrausbringen setzt nichts zurück.
+            Wechsle unten zwischen den Heim-WLANs: LeavingCheck schaltet automatisch ins passende
+            Zuhause um und setzt nach Ablauf der Karenzzeit nur dieses eine Zuhause zurück.
           </p>
         </div>
 
-        {/* Unboxed status summary line */}
-        <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 border-y border-slate-100 py-3 text-xs text-slate-600 dark:border-slate-800 dark:text-slate-300">
-          <span>
-            Heim-WLAN:{' '}
-            <strong className="font-medium text-slate-900 dark:text-slate-100">
-              {settings.homeWifiSsid ?? 'Nicht gesetzt'}
-            </strong>
-          </span>
-          <span aria-hidden="true">·</span>
-          <span>
-            Karenzzeit:{' '}
-            <strong className="font-medium text-slate-900 tabular-nums dark:text-slate-100">
-              {settings.homeWifiResetEnabled
-                ? settings.minAwayMinutesForReset === 0
-                  ? 'Sofort'
-                  : `${settings.minAwayMinutesForReset} Min.`
-                : 'Aus'}
-            </strong>
-          </span>
-          <span aria-hidden="true">·</span>
-          <span>
-            wasAway:{' '}
-            <strong
-              className={`font-mono ${
-                settings.wasAwayFromHomeWifi
-                  ? 'text-amber-700 dark:text-amber-400'
-                  : 'text-emerald-700 dark:text-emerald-400'
-              }`}
-            >
-              {settings.wasAwayFromHomeWifi ? 'true' : 'false'}
-            </strong>
-          </span>
-          <span aria-hidden="true">·</span>
-          <span>
-            Uhrzeit:{' '}
-            <strong className="font-mono text-slate-900 tabular-nums dark:text-slate-100">
-              {settings.dailyTimeResetEnabled ? `${settings.dailyResetTime} Uhr` : 'Aus'}
-            </strong>
-          </span>
+        {/* Unboxed status summary per home */}
+        <div className="mt-4 space-y-1.5 border-y border-slate-100 py-3 text-xs text-slate-600 dark:border-slate-800 dark:text-slate-300">
+          {homes.map((home) => (
+            <div key={home.id} className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <strong className="font-semibold text-slate-900 dark:text-slate-100">
+                {home.name}
+                {home.id === activeHome.id ? ' (aktiv)' : ''}:
+              </strong>
+              <span>
+                {home.wifiSsids.length > 0 ? home.wifiSsids.join(', ') : 'Kein WLAN'}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>
+                wasAway:{' '}
+                <strong
+                  className={`font-mono ${
+                    home.wasAwayFromWifi
+                      ? 'text-amber-700 dark:text-amber-400'
+                      : 'text-emerald-700 dark:text-emerald-400'
+                  }`}
+                >
+                  {home.wasAwayFromWifi ? 'true' : 'false'}
+                </strong>
+              </span>
+            </div>
+          ))}
+          <div className="flex flex-wrap items-center gap-x-2 pt-1 text-[11px] text-slate-500 dark:text-slate-400">
+            <span>
+              Karenzzeit:{' '}
+              <strong className="font-medium text-slate-800 tabular-nums dark:text-slate-200">
+                {settings.homeWifiResetEnabled
+                  ? settings.minAwayMinutesForReset === 0
+                    ? 'Sofort'
+                    : `${settings.minAwayMinutesForReset} Min.`
+                  : 'Aus'}
+              </strong>
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>
+              Uhrzeit-Reset:{' '}
+              <strong className="font-mono text-slate-800 tabular-nums dark:text-slate-200">
+                {settings.dailyTimeResetEnabled ? `${settings.dailyResetTime} Uhr` : 'Aus'}
+              </strong>
+            </span>
+          </div>
         </div>
 
         {/* Network switcher buttons */}
-        <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-3">
+        <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
           {networkPresets.map((preset) => {
             const isSelected = simulatedCurrentSsid === preset.ssid;
             return (
@@ -285,7 +342,7 @@ export function HardwareTestBench({
             className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-800 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
           >
             <Footprints className="h-3.5 w-3.5" />
-            <span>Kurz weg (3 Min. – Müll)</span>
+            <span>Kurz weg (3 Min. – {activeHome.name})</span>
           </button>
 
           <button
@@ -294,7 +351,7 @@ export function HardwareTestBench({
             className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-800 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
           >
             <Home className="h-3.5 w-3.5" />
-            <span>Länger weg &amp; Rückkehr</span>
+            <span>Rückkehr ({activeHome.name})</span>
           </button>
 
           <button
@@ -372,8 +429,8 @@ export function HardwareTestBench({
 
         {activityLog.length === 0 ? (
           <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">
-            Noch keine Aktionen protokolliert. Tippe das Homescreen-Widget an, scanne einen
-            NFC-Sticker oder teste oben „Kurz weg (3 Min. – Müll)“ vs. „Länger weg &amp; Rückkehr“.
+            Noch keine Aktionen protokolliert. Wechsle oben ins WLAN „Vodafone-Julia (Bei
+            Freundin)“, tippe einen NFC-Sticker an oder teste „Partner-Tag (v2) scannen“.
           </p>
         ) : (
           <ul className="mt-3 divide-y divide-slate-100 dark:divide-slate-800">
@@ -399,7 +456,8 @@ export function HardwareTestBench({
         <div className="mt-4 flex items-center gap-2 border-t border-slate-100 pt-3.5 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
           <Smartphone className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
           <span>
-            Diese Vorschau bildet die exakte Logik des Kotlin-Projekts inkl. Homescreen-Widget ab.
+            Diese Vorschau bildet die exakte Mehr-Zuhause- &amp; NFC-v2-Logik des Kotlin-Projekts
+            ab.
           </span>
         </div>
       </section>

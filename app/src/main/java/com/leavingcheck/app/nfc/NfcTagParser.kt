@@ -7,11 +7,21 @@ import android.nfc.NfcAdapter
 import android.nfc.Tag
 import android.os.Build
 
+data class LeavingCheckNfcPayload(
+    val version: Int,
+    val itemIdOrPrefix: String,
+    val homeShareKey: String? = null,
+    val homeName: String? = null,
+    val itemTitle: String? = null
+)
+
 data class ParsedNfcTag(
     val tag: Tag?,
     val uidHex: String?,
-    val checkItemId: String?
-)
+    val payload: LeavingCheckNfcPayload?
+) {
+    val checkItemId: String? get() = payload?.itemIdOrPrefix
+}
 
 object NfcTagParser {
 
@@ -35,10 +45,10 @@ object NfcTagParser {
 
         val idBytes = tag?.id ?: intent.getByteArrayExtra(NfcAdapter.EXTRA_ID)
         val uidHex = formatUidHex(idBytes)
-        val checkItemId = extractLeavingCheckItemId(intent)
+        val payload = extractLeavingCheckPayload(intent)
 
-        if (tag == null && uidHex == null && checkItemId == null) return null
-        return ParsedNfcTag(tag = tag, uidHex = uidHex, checkItemId = checkItemId)
+        if (tag == null && uidHex == null && payload == null) return null
+        return ParsedNfcTag(tag = tag, uidHex = uidHex, payload = payload)
     }
 
     fun extractTagUidHex(intent: Intent?): String? = parseIntent(intent)?.uidHex
@@ -50,7 +60,41 @@ object NfcTagParser {
         }
     }
 
-    private fun extractLeavingCheckItemId(intent: Intent): String? {
+    /**
+     * Dekodiert sowohl das kompakte Offline-Format v2:
+     *   2|<itemId8>|<homeShareKey8>|<homeName>|<itemTitle>
+     * als auch bestehende v1-Tags (reine Prüfpunkt-ID).
+     */
+    fun parsePayloadString(raw: String): LeavingCheckNfcPayload? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return null
+
+        if (trimmed.startsWith("2|")) {
+            val parts = trimmed.split("|", limit = 5)
+            if (parts.size >= 5) {
+                val itemPrefix = parts[1].trim()
+                val homeKey = parts[2].trim().takeIf { it.isNotEmpty() }
+                val homeName = parts[3].trim().takeIf { it.isNotEmpty() }
+                val itemTitle = parts[4].trim().takeIf { it.isNotEmpty() }
+                if (itemPrefix.isNotEmpty() || itemTitle != null) {
+                    return LeavingCheckNfcPayload(
+                        version = 2,
+                        itemIdOrPrefix = itemPrefix,
+                        homeShareKey = homeKey,
+                        homeName = homeName,
+                        itemTitle = itemTitle
+                    )
+                }
+            }
+        }
+
+        return LeavingCheckNfcPayload(
+            version = 1,
+            itemIdOrPrefix = trimmed
+        )
+    }
+
+    private fun extractLeavingCheckPayload(intent: Intent): LeavingCheckNfcPayload? {
         val messages: List<NdefMessage> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             intent.getParcelableArrayExtra(NfcAdapter.EXTRA_NDEF_MESSAGES, NdefMessage::class.java)
                 ?.toList()
@@ -67,10 +111,9 @@ object NfcTagParser {
                 if (record.tnf == NdefRecord.TNF_MIME_MEDIA) {
                     val mime = String(record.type, Charsets.UTF_8)
                     if (mime.equals(LEAVING_CHECK_MIME_TYPE, ignoreCase = true)) {
-                        val payloadId = String(record.payload, Charsets.UTF_8).trim()
-                        if (payloadId.isNotEmpty()) {
-                            return payloadId
-                        }
+                        val rawPayload = String(record.payload, Charsets.UTF_8)
+                        val parsed = parsePayloadString(rawPayload)
+                        if (parsed != null) return parsed
                     }
                 }
             }

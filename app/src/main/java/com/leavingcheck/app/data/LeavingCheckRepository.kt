@@ -2,6 +2,7 @@ package com.leavingcheck.app.data
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -9,6 +10,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.leavingcheck.app.nfc.LeavingCheckNfcPayload
 import com.leavingcheck.app.widget.LeavingCheckWidgetProvider
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -24,19 +26,46 @@ private val Context.leavingCheckDataStore: DataStore<Preferences> by preferences
 )
 
 sealed interface NfcScanResult {
-    data class CheckedExisting(val item: CheckItem) : NfcScanResult
-    data class CreatedNew(val item: CheckItem) : NfcScanResult
+    data class CheckedExisting(
+        val item: CheckItem,
+        val home: HomeProfile,
+        val switchedHome: Boolean
+    ) : NfcScanResult
+
+    data class CreatedFromSharedTag(
+        val item: CheckItem,
+        val home: HomeProfile,
+        val createdHome: Boolean,
+        val switchedHome: Boolean
+    ) : NfcScanResult
+
+    data class CreatedNew(
+        val item: CheckItem,
+        val home: HomeProfile
+    ) : NfcScanResult
 }
 
-enum class AutoResetReason {
-    HOME_WIFI_RETURN,
-    DAILY_SCHEDULED_TIME
+sealed interface AutoResetEvent {
+    data class HomeWifiReturn(val homeName: String) : AutoResetEvent
+    data object DailyScheduledTime : AutoResetEvent
 }
+
+data class WifiEvaluationOutcome(
+    val resetEvent: AutoResetEvent? = null,
+    val switchedHomeName: String? = null
+)
 
 data class LeavingCheckPersistedData(
+    val homes: List<HomeProfile>,
     val items: List<CheckItem>,
     val settings: AppSettingsState
-)
+) {
+    val activeHome: HomeProfile
+        get() = homes.firstOrNull { it.id == settings.activeHomeId } ?: homes.first()
+
+    val activeHomeItems: List<CheckItem>
+        get() = items.filter { it.homeId == activeHome.id }
+}
 
 class LeavingCheckRepository(private val context: Context) {
 
@@ -46,13 +75,18 @@ class LeavingCheckRepository(private val context: Context) {
     }
 
     private object Keys {
+        val HOMES_JSON = stringPreferencesKey("homes_json")
+        val ACTIVE_HOME_ID = stringPreferencesKey("active_home_id")
         val ITEMS_JSON = stringPreferencesKey("check_items_json")
         val INITIALIZED = booleanPreferencesKey("seeded_default_items")
-        val HOME_WIFI_SSID = stringPreferencesKey("home_wifi_ssid")
+
+        // Legacy single-home keys (nur für nahtlose Migration bestehender Nutzer)
+        val LEGACY_HOME_WIFI_SSID = stringPreferencesKey("home_wifi_ssid")
+        val LEGACY_WAS_AWAY_FROM_HOME_WIFI = booleanPreferencesKey("was_away_from_home_wifi")
+        val LEGACY_LEFT_HOME_WIFI_TS = longPreferencesKey("left_home_wifi_timestamp")
+
         val HOME_WIFI_RESET_ENABLED = booleanPreferencesKey("home_wifi_reset_enabled")
         val MIN_AWAY_MINUTES_FOR_RESET = intPreferencesKey("min_away_minutes_for_reset")
-        val WAS_AWAY_FROM_HOME_WIFI = booleanPreferencesKey("was_away_from_home_wifi")
-        val LEFT_HOME_WIFI_TS = longPreferencesKey("left_home_wifi_timestamp")
         val DAILY_TIME_RESET_ENABLED = booleanPreferencesKey("daily_time_reset_enabled")
         val DAILY_RESET_TIME = stringPreferencesKey("daily_reset_time")
         val LAST_DAILY_RESET_DATE = stringPreferencesKey("last_daily_reset_date")
@@ -61,17 +95,19 @@ class LeavingCheckRepository(private val context: Context) {
     }
 
     val dataFlow: Flow<LeavingCheckPersistedData> = context.leavingCheckDataStore.data.map { prefs ->
-        val items = decodeItems(prefs)
+        val homes = decodeHomes(prefs)
+        val rawActiveHomeId = prefs[Keys.ACTIVE_HOME_ID]
+        val resolvedActiveHomeId = homes.firstOrNull { it.id == rawActiveHomeId }?.id
+            ?: homes.first().id
+        val items = decodeItems(prefs, homes)
         val themeMode = prefs[Keys.THEME_MODE]?.let { raw ->
             runCatching { AppThemeMode.valueOf(raw) }.getOrNull()
         } ?: AppThemeMode.SYSTEM
 
         val settings = AppSettingsState(
-            homeWifiSsid = prefs[Keys.HOME_WIFI_SSID]?.takeIf { it.isNotBlank() },
+            activeHomeId = resolvedActiveHomeId,
             homeWifiResetEnabled = prefs[Keys.HOME_WIFI_RESET_ENABLED] ?: true,
             minAwayMinutesForReset = (prefs[Keys.MIN_AWAY_MINUTES_FOR_RESET] ?: 10).coerceAtLeast(0),
-            wasAwayFromHomeWifi = prefs[Keys.WAS_AWAY_FROM_HOME_WIFI] ?: false,
-            leftHomeWifiTimestamp = prefs[Keys.LEFT_HOME_WIFI_TS],
             dailyTimeResetEnabled = prefs[Keys.DAILY_TIME_RESET_ENABLED] ?: false,
             dailyResetTime = prefs[Keys.DAILY_RESET_TIME] ?: "04:00",
             lastDailyResetDate = prefs[Keys.LAST_DAILY_RESET_DATE],
@@ -79,7 +115,149 @@ class LeavingCheckRepository(private val context: Context) {
             themeMode = themeMode
         )
 
-        LeavingCheckPersistedData(items = items, settings = settings)
+        LeavingCheckPersistedData(
+            homes = homes,
+            items = items,
+            settings = settings
+        )
+    }
+
+    suspend fun selectActiveHome(homeId: String) {
+        var changed = false
+        context.leavingCheckDataStore.edit { prefs ->
+            val homes = decodeHomes(prefs)
+            if (homes.any { it.id == homeId }) {
+                prefs[Keys.HOMES_JSON] = json.encodeToString(homes)
+                prefs[Keys.ACTIVE_HOME_ID] = homeId
+                changed = true
+            }
+        }
+        if (changed) {
+            LeavingCheckWidgetProvider.requestUpdate(context)
+        }
+    }
+
+    suspend fun addHome(
+        name: String,
+        initialWifiSsid: String? = null,
+        addStarterItems: Boolean = true
+    ): HomeProfile? {
+        val cleanName = name.trim()
+        if (cleanName.isEmpty()) return null
+        val cleanSsid = sanitizeSsid(initialWifiSsid)
+        val created = HomeProfile(
+            name = cleanName,
+            wifiSsids = listOfNotNull(cleanSsid)
+        )
+
+        context.leavingCheckDataStore.edit { prefs ->
+            val currentHomes = decodeHomes(prefs)
+            val deduplicatedHomes = if (cleanSsid != null) {
+                currentHomes.map { home ->
+                    home.copy(wifiSsids = home.wifiSsids.filterNot { it.equals(cleanSsid, ignoreCase = true) })
+                }
+            } else {
+                currentHomes
+            }
+            val updatedHomes = deduplicatedHomes + created
+            val currentItems = decodeItems(prefs, currentHomes)
+            val updatedItems = if (addStarterItems) {
+                currentItems + defaultStarterItemsForHome(created.id)
+            } else {
+                currentItems
+            }
+
+            prefs[Keys.HOMES_JSON] = json.encodeToString(updatedHomes)
+            prefs[Keys.ACTIVE_HOME_ID] = created.id
+            prefs[Keys.INITIALIZED] = true
+            prefs[Keys.ITEMS_JSON] = json.encodeToString(updatedItems)
+        }
+        LeavingCheckWidgetProvider.requestUpdate(context)
+        return created
+    }
+
+    suspend fun renameHome(homeId: String, newName: String) {
+        val cleanName = newName.trim()
+        if (cleanName.isEmpty()) return
+        context.leavingCheckDataStore.edit { prefs ->
+            val homes = decodeHomes(prefs).map { home ->
+                if (home.id == homeId) home.copy(name = cleanName) else home
+            }
+            prefs[Keys.HOMES_JSON] = json.encodeToString(homes)
+        }
+        LeavingCheckWidgetProvider.requestUpdate(context)
+    }
+
+    suspend fun deleteHome(homeId: String): Boolean {
+        var deleted = false
+        context.leavingCheckDataStore.edit { prefs ->
+            val currentHomes = decodeHomes(prefs)
+            if (currentHomes.size <= 1) return@edit
+            if (currentHomes.none { it.id == homeId }) return@edit
+
+            val remainingHomes = currentHomes.filterNot { it.id == homeId }
+            val remainingItems = decodeItems(prefs, currentHomes).filterNot { it.homeId == homeId }
+            val currentActive = prefs[Keys.ACTIVE_HOME_ID]
+            val nextActive = if (currentActive == homeId || remainingHomes.none { it.id == currentActive }) {
+                remainingHomes.first().id
+            } else {
+                currentActive!!
+            }
+
+            prefs[Keys.HOMES_JSON] = json.encodeToString(remainingHomes)
+            prefs[Keys.ACTIVE_HOME_ID] = nextActive
+            prefs[Keys.INITIALIZED] = true
+            prefs[Keys.ITEMS_JSON] = json.encodeToString(remainingItems)
+            deleted = true
+        }
+        if (deleted) {
+            LeavingCheckWidgetProvider.requestUpdate(context)
+        }
+        return deleted
+    }
+
+    suspend fun addWifiSsidToHome(homeId: String, rawSsid: String): Boolean {
+        val cleanSsid = sanitizeSsid(rawSsid) ?: return false
+        var added = false
+        context.leavingCheckDataStore.edit { prefs ->
+            val homes = decodeHomes(prefs)
+            if (homes.none { it.id == homeId }) return@edit
+
+            val updatedHomes = homes.map { home ->
+                val filtered = home.wifiSsids.filterNot { it.equals(cleanSsid, ignoreCase = true) }
+                if (home.id == homeId) {
+                    home.copy(
+                        wifiSsids = filtered + cleanSsid,
+                        wasAwayFromWifi = false,
+                        leftWifiTimestamp = null
+                    )
+                } else {
+                    home.copy(wifiSsids = filtered)
+                }
+            }
+            prefs[Keys.HOMES_JSON] = json.encodeToString(updatedHomes)
+            added = true
+        }
+        return added
+    }
+
+    suspend fun removeWifiSsidFromHome(homeId: String, ssid: String) {
+        val cleanSsid = sanitizeSsid(ssid) ?: return
+        context.leavingCheckDataStore.edit { prefs ->
+            val updatedHomes = decodeHomes(prefs).map { home ->
+                if (home.id == homeId) {
+                    val remaining = home.wifiSsids.filterNot { it.equals(cleanSsid, ignoreCase = true) }
+                    home.copy(
+                        wifiSsids = remaining,
+                        wasAwayFromWifi = if (remaining.isEmpty()) false else home.wasAwayFromWifi,
+                        leftWifiTimestamp = if (remaining.isEmpty()) null else home.leftWifiTimestamp
+                    )
+                } else {
+                    home
+                }
+            }
+            prefs[Keys.HOMES_JSON] = json.encodeToString(updatedHomes)
+        }
     }
 
     suspend fun toggleItem(id: String) {
@@ -99,16 +277,30 @@ class LeavingCheckRepository(private val context: Context) {
         }
     }
 
-    suspend fun addItem(title: String) {
-        addItemAndReturn(title)
+    suspend fun addItem(title: String, homeId: String? = null) {
+        addItemAndReturn(title, homeId)
     }
 
-    suspend fun addItemAndReturn(title: String): CheckItem? {
+    suspend fun addItemAndReturn(title: String, homeId: String? = null): CheckItem? {
         val trimmed = title.trim()
         if (trimmed.isEmpty()) return null
-        val created = CheckItem(title = trimmed)
-        updateItems { list -> list + created }
-        return created
+        var createdItem: CheckItem? = null
+        context.leavingCheckDataStore.edit { prefs ->
+            val homes = decodeHomes(prefs)
+            val resolvedHomeId = resolveHomeId(prefs, homes, homeId)
+            val created = CheckItem(
+                homeId = resolvedHomeId,
+                title = trimmed
+            )
+            createdItem = created
+            val updated = decodeItems(prefs, homes) + created
+            prefs[Keys.HOMES_JSON] = json.encodeToString(homes)
+            prefs[Keys.ACTIVE_HOME_ID] = resolvedHomeId
+            prefs[Keys.INITIALIZED] = true
+            prefs[Keys.ITEMS_JSON] = json.encodeToString(updated)
+        }
+        LeavingCheckWidgetProvider.requestUpdate(context)
+        return createdItem
     }
 
     suspend fun renameItem(id: String, newTitle: String) {
@@ -143,60 +335,183 @@ class LeavingCheckRepository(private val context: Context) {
         }
     }
 
+    suspend fun resetChecksForHome(homeId: String) {
+        updateItems { list ->
+            list.map { item ->
+                if (item.homeId == homeId) item.copy(isChecked = false) else item
+            }
+        }
+    }
+
     suspend fun resetAllChecks() {
         updateItems { list -> list.map { it.copy(isChecked = false) } }
     }
 
     suspend fun handleNfcTagScanned(
         rawUid: String?,
-        payloadItemId: String? = null
+        payload: LeavingCheckNfcPayload? = null
     ): NfcScanResult? {
         val normalizedUid = rawUid?.trim()?.uppercase()?.takeIf { it.isNotEmpty() }
-        val normalizedItemId = payloadItemId?.trim()?.takeIf { it.isNotEmpty() }
-        if (normalizedUid == null && normalizedItemId == null) return null
+        val itemIdOrPrefix = payload?.itemIdOrPrefix?.trim()?.takeIf { it.isNotEmpty() }
+        val payloadHomeKey = payload?.homeShareKey?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+        val payloadHomeName = payload?.homeName?.trim()?.takeIf { it.isNotEmpty() }
+        val payloadItemTitle = payload?.itemTitle?.trim()?.takeIf { it.isNotEmpty() }
+
+        if (normalizedUid == null && itemIdOrPrefix == null && payloadItemTitle == null) return null
 
         val now = System.currentTimeMillis()
         var result: NfcScanResult? = null
 
         context.leavingCheckDataStore.edit { prefs ->
-            val currentItems = decodeItems(prefs)
-            val existingByPayload = normalizedItemId?.let { targetId ->
-                currentItems.firstOrNull { it.id == targetId }
+            val currentHomes = decodeHomes(prefs)
+            val currentActiveId = resolveHomeId(prefs, currentHomes, null)
+            val currentItems = decodeItems(prefs, currentHomes)
+
+            // 1. Prüfe direkte Treffer auf bereits bekannte Items (ID, Präfix oder Hardware-UID)
+            val existingById = itemIdOrPrefix?.let { target ->
+                val cleanTarget = target.replace("-", "").lowercase()
+                currentItems.firstOrNull { item ->
+                    item.id.equals(target, ignoreCase = true) ||
+                        (cleanTarget.length >= 6 &&
+                            item.id.replace("-", "").lowercase().startsWith(cleanTarget))
+                }
             }
             val existingByUid = normalizedUid?.let { uid ->
                 currentItems.firstOrNull { it.nfcTagUid.equals(uid, ignoreCase = true) }
             }
-            val existing = existingByPayload ?: existingByUid
 
-            val updatedItems = if (existing != null) {
-                val updated = existing.copy(
+            // 2. Ziel-Zuhause ermitteln (v2 ShareKey -> Name -> bestehender Treffer -> neues Zuhause -> aktives Zuhause)
+            var updatedHomes = currentHomes
+            var createdNewHome = false
+
+            val resolvedHome: HomeProfile = when {
+                payloadHomeKey != null -> {
+                    val byKey = currentHomes.firstOrNull {
+                        it.shareKey.equals(payloadHomeKey, ignoreCase = true)
+                    }
+                    val byName = payloadHomeName?.let { name ->
+                        currentHomes.firstOrNull { it.name.equals(name, ignoreCase = true) }
+                    }
+                    when {
+                        byKey != null -> byKey
+                        byName != null -> {
+                            val synced = byName.copy(shareKey = payloadHomeKey)
+                            updatedHomes = currentHomes.map { if (it.id == byName.id) synced else it }
+                            synced
+                        }
+                        payloadHomeName != null -> {
+                            val created = HomeProfile(
+                                shareKey = payloadHomeKey,
+                                name = payloadHomeName
+                            )
+                            updatedHomes = currentHomes + created
+                            createdNewHome = true
+                            created
+                        }
+                        else -> currentHomes.first { it.id == currentActiveId }
+                    }
+                }
+
+                payloadHomeName != null -> {
+                    currentHomes.firstOrNull { it.name.equals(payloadHomeName, ignoreCase = true) }
+                        ?: HomeProfile(name = payloadHomeName).also { created ->
+                            updatedHomes = currentHomes + created
+                            createdNewHome = true
+                        }
+                }
+
+                existingById != null -> currentHomes.firstOrNull { it.id == existingById.homeId }
+                    ?: currentHomes.first { it.id == currentActiveId }
+
+                existingByUid != null -> currentHomes.firstOrNull { it.id == existingByUid.homeId }
+                    ?: currentHomes.first { it.id == currentActiveId }
+
+                else -> currentHomes.first { it.id == currentActiveId }
+            }
+
+            // 3. Ziel-Prüfpunkt im ermittelten Zuhause auflösen
+            val existingByTitleInHome = payloadItemTitle?.let { title ->
+                currentItems.firstOrNull {
+                    it.homeId == resolvedHome.id && it.title.equals(title, ignoreCase = true)
+                }
+            }
+            val existingItem = when {
+                existingById != null && existingById.homeId == resolvedHome.id -> existingById
+                existingByUid != null && existingByUid.homeId == resolvedHome.id -> existingByUid
+                existingByTitleInHome != null -> existingByTitleInHome
+                existingById != null && payload?.version == 1 -> existingById
+                existingByUid != null && payload == null -> existingByUid
+                else -> null
+            }
+
+            val switchedHome = resolvedHome.id != currentActiveId
+
+            val updatedItems = if (existingItem != null) {
+                val updated = existingItem.copy(
                     isChecked = true,
                     lastCheckedTimestamp = now,
-                    nfcTagUid = normalizedUid ?: existing.nfcTagUid
+                    nfcTagUid = normalizedUid ?: existingItem.nfcTagUid
                 )
-                result = NfcScanResult.CheckedExisting(updated)
+                result = NfcScanResult.CheckedExisting(
+                    item = updated,
+                    home = resolvedHome,
+                    switchedHome = switchedHome
+                )
                 currentItems.map { item ->
                     when {
-                        item.id == existing.id -> updated
+                        item.id == existingItem.id -> updated
                         normalizedUid != null && item.nfcTagUid.equals(normalizedUid, ignoreCase = true) ->
                             item.copy(nfcTagUid = null)
                         else -> item
                     }
                 }
-            } else if (normalizedUid != null) {
-                val nextIndex = nextAutoNfcNumber(currentItems)
+            } else if (payload?.version == 2 && payloadItemTitle != null) {
+                // Offline-Sharing vom Partner-Handy: direkt mit richtigem Namen & Zuhause anlegen!
                 val created = CheckItem(
+                    homeId = resolvedHome.id,
+                    title = payloadItemTitle,
+                    nfcTagUid = normalizedUid,
+                    isChecked = true,
+                    lastCheckedTimestamp = now
+                )
+                result = NfcScanResult.CreatedFromSharedTag(
+                    item = created,
+                    home = resolvedHome,
+                    createdHome = createdNewHome,
+                    switchedHome = switchedHome
+                )
+                val cleaned = if (normalizedUid != null) {
+                    currentItems.map { item ->
+                        if (item.nfcTagUid.equals(normalizedUid, ignoreCase = true)) {
+                            item.copy(nfcTagUid = null)
+                        } else {
+                            item
+                        }
+                    }
+                } else {
+                    currentItems
+                }
+                cleaned + created
+            } else if (normalizedUid != null) {
+                val nextIndex = nextAutoNfcNumber(currentItems.filter { it.homeId == resolvedHome.id })
+                val created = CheckItem(
+                    homeId = resolvedHome.id,
                     title = "NFC-Check #$nextIndex",
                     nfcTagUid = normalizedUid,
                     isChecked = true,
                     lastCheckedTimestamp = now
                 )
-                result = NfcScanResult.CreatedNew(created)
+                result = NfcScanResult.CreatedNew(
+                    item = created,
+                    home = resolvedHome
+                )
                 currentItems + created
             } else {
                 currentItems
             }
 
+            prefs[Keys.HOMES_JSON] = json.encodeToString(updatedHomes)
+            prefs[Keys.ACTIVE_HOME_ID] = resolvedHome.id
             prefs[Keys.INITIALIZED] = true
             prefs[Keys.ITEMS_JSON] = json.encodeToString(updatedItems)
         }
@@ -205,19 +520,6 @@ class LeavingCheckRepository(private val context: Context) {
             LeavingCheckWidgetProvider.requestUpdate(context)
         }
         return result
-    }
-
-    suspend fun setHomeWifiSsid(ssid: String?) {
-        val clean = ssid?.trim()?.removeSurrounding("\"")?.takeIf { it.isNotEmpty() }
-        context.leavingCheckDataStore.edit { prefs ->
-            if (clean == null) {
-                prefs.remove(Keys.HOME_WIFI_SSID)
-            } else {
-                prefs[Keys.HOME_WIFI_SSID] = clean
-            }
-            prefs[Keys.WAS_AWAY_FROM_HOME_WIFI] = false
-            prefs.remove(Keys.LEFT_HOME_WIFI_TS)
-        }
     }
 
     suspend fun setHomeWifiResetEnabled(enabled: Boolean) {
@@ -248,52 +550,61 @@ class LeavingCheckRepository(private val context: Context) {
     }
 
     /**
-     * Prüft alle aktiven Auto-Reset-Regeln atomar:
-     * 1. Täglicher Reset ab fester Uhrzeit (einmal pro Kalendertag)
-     * 2. Rückkehr ins Heim-WLAN mit Mindest-Abwesenheitszeit (Karenzzeit):
-     *    - Beim Verlassen wird nur wasAwayFromHomeWifi = true & leftHomeWifiTimestamp gespeichert (KEIN Reset unterwegs).
-     *    - Erst bei Rückkehr ins Heim-WLAN wird geprüft, ob man mindestens minAwayMinutesForReset weg war.
-     *      Kurzes Müllrausbringen (< Karenzzeit) löst keinen Reset aus.
+     * Prüft alle aktiven Auto-Reset- & Zuhause-Wechsel-Regeln atomar:
+     * 1. Täglicher Reset ab fester Uhrzeit (setzt alle Zuhause einmal pro Kalendertag zurück)
+     * 2. Mehr-Zuhause-WLAN-Erkennung & individuelle Karenzzeit pro Zuhause:
+     *    - Erkennt ein verbundenes Heim-WLAN und wechselt automatisch zu diesem Zuhause.
+     *    - Für jedes Zuhause mit hinterlegten WLANs wird wasAwayFromWifi / leftWifiTimestamp getrennt geführt.
+     *    - Erst bei Rückkehr ins jeweilige Heim-WLAN nach Ablauf der Karenzzeit wird ausschließlich
+     *      dessen Checkliste zurückgesetzt.
      */
     suspend fun evaluateAutoResetRules(
         currentSsid: String?,
         nowMillis: Long = System.currentTimeMillis()
-    ): AutoResetReason? {
-        var triggeredReason: AutoResetReason? = null
-        val normalizedCurrent = currentSsid?.trim()?.removeSurrounding("\"")?.takeIf {
-            it.isNotEmpty() && !it.equals("<unknown ssid>", ignoreCase = true)
-        }
+    ): WifiEvaluationOutcome {
+        var resetEvent: AutoResetEvent? = null
+        var switchedHomeName: String? = null
+        val normalizedCurrent = sanitizeSsid(currentSsid)
 
         context.leavingCheckDataStore.edit { prefs ->
-            // 1. Täglicher Uhrzeit-Reset
+            val currentHomes = decodeHomes(prefs)
+            var currentItems = decodeItems(prefs, currentHomes)
+            var activeHomeId = resolveHomeId(prefs, currentHomes, null)
+
+            // 1. Täglicher Uhrzeit-Reset (alle Zuhause)
             val dailyEnabled = prefs[Keys.DAILY_TIME_RESET_ENABLED] ?: false
             if (dailyEnabled) {
                 val resetTime = prefs[Keys.DAILY_RESET_TIME] ?: "04:00"
                 val todayKey = formatDateKey(nowMillis)
                 val lastResetDate = prefs[Keys.LAST_DAILY_RESET_DATE]
                 if (lastResetDate != todayKey && hasReachedTimeOfDay(nowMillis, resetTime)) {
-                    resetItemsInPrefs(prefs, nowMillis)
+                    currentItems = currentItems.map { it.copy(isChecked = false) }
                     prefs[Keys.LAST_DAILY_RESET_DATE] = todayKey
-                    triggeredReason = AutoResetReason.DAILY_SCHEDULED_TIME
+                    prefs[Keys.LAST_AUTO_RESET_TS] = nowMillis
+                    resetEvent = AutoResetEvent.DailyScheduledTime
                 }
             }
 
-            // 2. Heim-WLAN-Rückkehr-Reset mit Karenzzeit
-            val homeSsid = prefs[Keys.HOME_WIFI_SSID]?.trim()?.takeIf { it.isNotEmpty() }
-            if (homeSsid != null) {
-                val isOnHomeWifi = normalizedCurrent != null && normalizedCurrent == homeSsid
-                val wasAway = prefs[Keys.WAS_AWAY_FROM_HOME_WIFI] ?: false
-                val homeReturnEnabled = prefs[Keys.HOME_WIFI_RESET_ENABLED] ?: true
-                val minAwayMinutes = (prefs[Keys.MIN_AWAY_MINUTES_FOR_RESET] ?: 10).coerceAtLeast(0)
+            // 2. Pro-Zuhause WLAN-Erkennung & Rückkehr-Reset mit Karenzzeit
+            val matchedHome = normalizedCurrent?.let { ssid ->
+                currentHomes.firstOrNull { it.matchesWifiSsid(ssid) }
+            }
 
-                if (!isOnHomeWifi) {
-                    prefs[Keys.WAS_AWAY_FROM_HOME_WIFI] = true
-                    if (prefs[Keys.LEFT_HOME_WIFI_TS] == null) {
-                        prefs[Keys.LEFT_HOME_WIFI_TS] = nowMillis
-                    }
-                } else {
-                    if (wasAway && homeReturnEnabled) {
-                        val leftTs = prefs[Keys.LEFT_HOME_WIFI_TS]
+            if (matchedHome != null && matchedHome.id != activeHomeId) {
+                activeHomeId = matchedHome.id
+                switchedHomeName = matchedHome.name
+            }
+
+            val homeReturnEnabled = prefs[Keys.HOME_WIFI_RESET_ENABLED] ?: true
+            val minAwayMinutes = (prefs[Keys.MIN_AWAY_MINUTES_FOR_RESET] ?: 10).coerceAtLeast(0)
+
+            val updatedHomes = currentHomes.map { home ->
+                if (home.wifiSsids.isEmpty()) {
+                    home
+                } else if (matchedHome != null && home.id == matchedHome.id) {
+                    var lastResetTs = home.lastAutoResetTimestamp
+                    if (home.wasAwayFromWifi && homeReturnEnabled) {
+                        val leftTs = home.leftWifiTimestamp
                         val elapsedMinutes = if (leftTs != null) {
                             ((nowMillis - leftTs).coerceAtLeast(0L)) / 60_000L
                         } else {
@@ -301,51 +612,113 @@ class LeavingCheckRepository(private val context: Context) {
                         }
 
                         if (minAwayMinutes == 0 || elapsedMinutes >= minAwayMinutes) {
-                            resetItemsInPrefs(prefs, nowMillis)
-                            if (triggeredReason == null) {
-                                triggeredReason = AutoResetReason.HOME_WIFI_RETURN
+                            currentItems = currentItems.map { item ->
+                                if (item.homeId == home.id) item.copy(isChecked = false) else item
+                            }
+                            lastResetTs = nowMillis
+                            prefs[Keys.LAST_AUTO_RESET_TS] = nowMillis
+                            if (resetEvent == null) {
+                                resetEvent = AutoResetEvent.HomeWifiReturn(home.name)
                             }
                         }
                     }
-                    prefs[Keys.WAS_AWAY_FROM_HOME_WIFI] = false
-                    prefs.remove(Keys.LEFT_HOME_WIFI_TS)
+                    home.copy(
+                        wasAwayFromWifi = false,
+                        leftWifiTimestamp = null,
+                        lastAutoResetTimestamp = lastResetTs
+                    )
+                } else {
+                    home.copy(
+                        wasAwayFromWifi = true,
+                        leftWifiTimestamp = home.leftWifiTimestamp ?: nowMillis
+                    )
                 }
             }
+
+            prefs[Keys.HOMES_JSON] = json.encodeToString(updatedHomes)
+            prefs[Keys.ACTIVE_HOME_ID] = activeHomeId
+            prefs[Keys.INITIALIZED] = true
+            prefs[Keys.ITEMS_JSON] = json.encodeToString(currentItems)
         }
 
-        if (triggeredReason != null) {
+        if (resetEvent != null || switchedHomeName != null) {
             LeavingCheckWidgetProvider.requestUpdate(context)
         }
-        return triggeredReason
-    }
-
-    private fun resetItemsInPrefs(
-        prefs: androidx.datastore.preferences.core.MutablePreferences,
-        nowMillis: Long
-    ) {
-        val currentItems = decodeItems(prefs)
-        val resetItems = currentItems.map { it.copy(isChecked = false) }
-        prefs[Keys.INITIALIZED] = true
-        prefs[Keys.ITEMS_JSON] = json.encodeToString(resetItems)
-        prefs[Keys.LAST_AUTO_RESET_TS] = nowMillis
+        return WifiEvaluationOutcome(
+            resetEvent = resetEvent,
+            switchedHomeName = switchedHomeName
+        )
     }
 
     private suspend fun updateItems(transform: (List<CheckItem>) -> List<CheckItem>) {
         context.leavingCheckDataStore.edit { prefs ->
-            val updated = transform(decodeItems(prefs))
+            val homes = decodeHomes(prefs)
+            val updated = transform(decodeItems(prefs, homes))
+            prefs[Keys.HOMES_JSON] = json.encodeToString(homes)
             prefs[Keys.INITIALIZED] = true
             prefs[Keys.ITEMS_JSON] = json.encodeToString(updated)
         }
         LeavingCheckWidgetProvider.requestUpdate(context)
     }
 
-    private fun decodeItems(prefs: Preferences): List<CheckItem> {
+    private fun decodeHomes(prefs: Preferences): List<HomeProfile> {
+        val raw = prefs[Keys.HOMES_JSON]
+        if (raw != null) {
+            val parsed = runCatching { json.decodeFromString<List<HomeProfile>>(raw) }
+                .getOrDefault(emptyList())
+            if (parsed.isNotEmpty()) return parsed
+        }
+
+        // Nahtlose Migration einer bisherigen Einzel-Zuhause-Konfiguration
+        val legacySsid = sanitizeSsid(prefs[Keys.LEGACY_HOME_WIFI_SSID])
+        val legacyWasAway = prefs[Keys.LEGACY_WAS_AWAY_FROM_HOME_WIFI] ?: false
+        val legacyLeftTs = prefs[Keys.LEGACY_LEFT_HOME_WIFI_TS]
+
+        return listOf(
+            HomeProfile(
+                id = DEFAULT_HOME_ID,
+                shareKey = DEFAULT_HOME_SHARE_KEY,
+                name = "Mein Zuhause",
+                wifiSsids = listOfNotNull(legacySsid),
+                wasAwayFromWifi = legacyWasAway,
+                leftWifiTimestamp = legacyLeftTs
+            )
+        )
+    }
+
+    private fun resolveHomeId(
+        prefs: Preferences,
+        homes: List<HomeProfile>,
+        explicitHomeId: String?
+    ): String {
+        if (explicitHomeId != null && homes.any { it.id == explicitHomeId }) {
+            return explicitHomeId
+        }
+        val storedActive = prefs[Keys.ACTIVE_HOME_ID]
+        if (storedActive != null && homes.any { it.id == storedActive }) {
+            return storedActive
+        }
+        return homes.first().id
+    }
+
+    private fun decodeItems(prefs: Preferences, homes: List<HomeProfile>): List<CheckItem> {
+        val validHomeIds = homes.map { it.id }.toSet()
+        val fallbackHomeId = homes.first().id
         val raw = prefs[Keys.ITEMS_JSON]
-        return when {
+        val list = when {
             raw != null -> runCatching { json.decodeFromString<List<CheckItem>>(raw) }
                 .getOrDefault(emptyList())
-            prefs[Keys.INITIALIZED] != true -> defaultStarterItems()
+            prefs[Keys.INITIALIZED] != true -> defaultStarterItemsForHome(fallbackHomeId)
             else -> emptyList()
+        }
+        return list.map { item ->
+            if (item.homeId in validHomeIds) item else item.copy(homeId = fallbackHomeId)
+        }
+    }
+
+    private fun sanitizeSsid(ssid: String?): String? {
+        return ssid?.trim()?.removeSurrounding("\"")?.takeIf {
+            it.isNotEmpty() && !it.equals("<unknown ssid>", ignoreCase = true)
         }
     }
 
@@ -383,10 +756,10 @@ class LeavingCheckRepository(private val context: Context) {
         return currentMinutes >= targetMinutes
     }
 
-    private fun defaultStarterItems(): List<CheckItem> = listOf(
-        CheckItem(title = "Herd aus"),
-        CheckItem(title = "Fenster geschlossen"),
-        CheckItem(title = "Wohnungstür abgeschlossen"),
-        CheckItem(title = "Schlüssel & Geldbörse")
+    private fun defaultStarterItemsForHome(homeId: String): List<CheckItem> = listOf(
+        CheckItem(homeId = homeId, title = "Herd aus"),
+        CheckItem(homeId = homeId, title = "Fenster geschlossen"),
+        CheckItem(homeId = homeId, title = "Wohnungstür abgeschlossen"),
+        CheckItem(homeId = homeId, title = "Schlüssel & Geldbörse")
     )
 }

@@ -2,6 +2,7 @@ import { AndroidProjectFile } from '../types/leavingCheck';
 
 import leavingCheckViewModelKt from '../../app/src/main/java/com/leavingcheck/app/viewmodel/LeavingCheckViewModel.kt?raw';
 import themeKt from '../../app/src/main/java/com/leavingcheck/app/ui/theme/Theme.kt?raw';
+import homeSelectorBarKt from '../../app/src/main/java/com/leavingcheck/app/ui/components/HomeSelectorBar.kt?raw';
 import statusSummaryCardKt from '../../app/src/main/java/com/leavingcheck/app/ui/components/StatusSummaryCard.kt?raw';
 import checkItemRowKt from '../../app/src/main/java/com/leavingcheck/app/ui/components/CheckItemRow.kt?raw';
 import checkDialogsKt from '../../app/src/main/java/com/leavingcheck/app/ui/components/CheckDialogs.kt?raw';
@@ -16,7 +17,7 @@ export const ANDROID_UI_KOTLIN_FILES: AndroidProjectFile[] = [
     path: 'app/src/main/java/com/leavingcheck/app/viewmodel/LeavingCheckViewModel.kt',
     category: 'ViewModel & UI',
     language: 'kotlin',
-    summary: 'Reaktives StateFlow-ViewModel für Checkliste, NFC, Heim-WLAN-Karenzzeit, Uhrzeit-Reset und Dark Mode',
+    summary: 'Reaktives StateFlow-ViewModel für mehrere Zuhause, NFC-v2, Pro-Zuhause-WLAN-Reset, Uhrzeit-Reset & Dark Mode',
     content: leavingCheckViewModelKt,
   },
   {
@@ -27,10 +28,17 @@ export const ANDROID_UI_KOTLIN_FILES: AndroidProjectFile[] = [
     content: themeKt,
   },
   {
+    path: 'app/src/main/java/com/leavingcheck/app/ui/components/HomeSelectorBar.kt',
+    category: 'ViewModel & UI',
+    language: 'kotlin',
+    summary: 'Horizontale Zuhause-Auswahlleiste für schnellen manuellen Wechsel zwischen Wohnungen',
+    content: homeSelectorBarKt,
+  },
+  {
     path: 'app/src/main/java/com/leavingcheck/app/ui/components/StatusSummaryCard.kt',
     category: 'ViewModel & UI',
     language: 'kotlin',
-    summary: 'Prominente Status-Karte (Grün: Alles geprüft / Amber: Noch X von Y offen)',
+    summary: 'Prominente Status-Karte mit Zuhause-Kontext (Grün: Alles geprüft / Amber: Noch X von Y offen)',
     content: statusSummaryCardKt,
   },
   {
@@ -51,21 +59,21 @@ export const ANDROID_UI_KOTLIN_FILES: AndroidProjectFile[] = [
     path: 'app/src/main/java/com/leavingcheck/app/ui/components/SettingsBottomSheet.kt',
     category: 'ViewModel & UI',
     language: 'kotlin',
-    summary: 'Einstellungs-Menü mit Heim-WLAN-Karenzzeit (10 Min. Standard), Uhrzeit-Reset, Dark Mode, Kurzanleitung & GitHub-Link',
+    summary: 'Einstellungs-Menü mit Mehr-Zuhause- & WLAN-Verwaltung, Karenzzeit, Uhrzeit-Reset, Dark Mode & GitHub-Link',
     content: settingsBottomSheetKt,
   },
   {
     path: 'app/src/main/java/com/leavingcheck/app/ui/screens/MainScreen.kt',
     category: 'ViewModel & UI',
     language: 'kotlin',
-    summary: 'Material-3-Hauptbildschirm mit 2-Tab-Navigation (Checkliste & NFC-Tags), Status-Karte und FAB',
+    summary: 'Material-3-Hauptbildschirm mit Zuhause-Umschalter, 2-Tab-Navigation (Checkliste & NFC-Tags) und FAB',
     content: mainScreenKt,
   },
   {
     path: 'app/src/main/java/com/leavingcheck/app/ui/screens/NfcTagWriterScreen.kt',
     category: 'ViewModel & UI',
     language: 'kotlin',
-    summary: 'Eigene Seite zum Beschreiben von NFC-Tags inkl. NDEF-Payload & Android Application Record (AAR)',
+    summary: 'Eigene Seite zum Beschreiben von Offline-v2-NFC-Tags (Punkt + Zuhause + AAR) für gemeinsames Nutzen',
     content: nfcTagWriterScreenKt,
   },
   {

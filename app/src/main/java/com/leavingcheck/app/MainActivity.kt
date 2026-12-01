@@ -35,8 +35,8 @@ class MainActivity : ComponentActivity() {
         homeWifiMonitor = HomeWifiMonitor(
             context = this,
             repository = (application as LeavingCheckApplication).repository,
-            onAutoResetTriggered = { reason ->
-                runOnUiThread { viewModel.onAutoResetOccurred(reason) }
+            onWifiEvaluation = { outcome ->
+                runOnUiThread { viewModel.onWifiEvaluation(outcome) }
             }
         )
 
@@ -87,7 +87,7 @@ class MainActivity : ComponentActivity() {
 
         viewModel.onNfcTagScanned(
             tagUidHex = parsed.uidHex,
-            payloadItemId = parsed.checkItemId
+            payload = parsed.payload
         ) {
             HapticFeedbackHelper.vibrateNfcConfirmation(this)
         }

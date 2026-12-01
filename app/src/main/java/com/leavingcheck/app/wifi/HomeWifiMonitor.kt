@@ -7,8 +7,8 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.wifi.WifiInfo
 import android.os.Build
-import com.leavingcheck.app.data.AutoResetReason
 import com.leavingcheck.app.data.LeavingCheckRepository
+import com.leavingcheck.app.data.WifiEvaluationOutcome
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -17,7 +17,7 @@ import kotlinx.coroutines.launch
 class HomeWifiMonitor(
     private val context: Context,
     private val repository: LeavingCheckRepository,
-    private val onAutoResetTriggered: (AutoResetReason) -> Unit = {}
+    private val onWifiEvaluation: (WifiEvaluationOutcome) -> Unit = {}
 ) {
     private val connectivityManager =
         context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
@@ -85,9 +85,9 @@ class HomeWifiMonitor(
 
     private fun evaluateSsid(ssid: String?) {
         scope.launch {
-            val reason = repository.evaluateAutoResetRules(ssid)
-            if (reason != null) {
-                onAutoResetTriggered(reason)
+            val outcome = repository.evaluateAutoResetRules(ssid)
+            if (outcome.resetEvent != null || outcome.switchedHomeName != null) {
+                onWifiEvaluation(outcome)
             }
         }
     }

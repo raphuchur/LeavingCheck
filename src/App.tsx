@@ -125,6 +125,8 @@ export default function App() {
             {/* Left Column: Realistic Interactive LeavingCheck Material 3 App */}
             <div ref={phoneContainerRef} className="lg:col-span-5 xl:col-span-4">
               <MobilePreviewPhone
+                homes={state.homes}
+                activeHome={state.activeHome}
                 items={state.items}
                 settings={state.settings}
                 simulatedCurrentSsid={state.simulatedCurrentSsid}
@@ -134,6 +136,11 @@ export default function App() {
                 nfcWriteState={state.nfcWriteState}
                 snackbarMessage={state.snackbarMessage}
                 isHighlighted={phoneHighlighted}
+                onSelectHome={state.selectHome}
+                onAddHome={state.addHome}
+                onDeleteHome={state.deleteHome}
+                onAddWifiSsidToHome={state.addWifiSsidToHome}
+                onRemoveWifiSsidFromHome={state.removeWifiSsidFromHome}
                 onToggleItem={state.toggleItem}
                 onAddItem={state.addItem}
                 onRenameItem={state.renameItem}
@@ -145,7 +152,6 @@ export default function App() {
                 onManualReset={state.manualResetAll}
                 onConfirmNewNfcName={state.confirmNewNfcItemName}
                 onDismissNewNfcDialog={state.dismissNewNfcItemDialog}
-                onSaveHomeWifiSsid={state.saveHomeWifiSsid}
                 onToggleHomeWifiReset={state.toggleHomeWifiReset}
                 onSelectMinAwayMinutes={state.setMinAwayMinutes}
                 onUpdateDailyTimeReset={state.updateDailyTimeReset}
@@ -156,7 +162,10 @@ export default function App() {
             {/* Right Column: Interactive Homescreen Widget & Hardware Test Bench */}
             <div className="lg:col-span-7 xl:col-span-8">
               <HardwareTestBench
+                homes={state.homes}
+                activeHome={state.activeHome}
                 items={state.items}
+                allItems={state.allItems}
                 settings={state.settings}
                 simulatedCurrentSsid={state.simulatedCurrentSsid}
                 permissions={state.permissions}

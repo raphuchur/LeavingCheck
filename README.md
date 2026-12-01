@@ -22,12 +22,13 @@
 
 - **Klare Status-Karte oben:** Zeigt sofort in Amber (`Noch X von Y Punkten offen`) oder Grün (`Alles geprüft – bereit zum Gehen`), ob du startklar bist.
 - **Android Homescreen-Widget (2×1 bis 4×2):** Zeigt direkt auf dem Startbildschirm, ob alles abgehakt wurde und wann zuletzt geprüft wurde (`Heute, 08:15 Uhr`). In größerer Ansicht (4×2) erscheinen zusätzlich die ersten noch offenen Punkte. Ein Tipp öffnet direkt die App zum Abhaken.
-- **NFC Tap = Check & Auto-Create:**
-  - **Bekannter Sticker:** Ein kurzer Tap hakt den zugehörigen Punkt sofort ab, speichert den Zeitstempel, gibt kurzes Vibrationsfeedback und zeigt eine Bestätigung.
-  - **Neuer, unbekannter Sticker:** Legt den Prüfpunkt sofort automatisch an (bereits abgehakt) und öffnet ein fokussiertes Eingabefeld zur Benennung (z. B. *„Wohnungstür“*). Bei Abbruch bleibt der Eintrag unter `NFC-Check #1` gespeichert.
-- **Smarter Heim-WLAN-Rückkehr-Reset mit Karenzzeit (Standard: 10 Min.):**
-  - Ein WLAN-Reset erfolgt **ausschließlich beim Zurückkehren ins Heim-WLAN** – niemals unterwegs.
-  - Die frei wählbare **Mindest-Abwesenheitszeit** (Standard 10 Minuten) verhindert, dass kurzes Müllrausbringen oder WLAN-Flackern im Treppenhaus deine Haken ungewollt zurücksetzt.
+- **Mehrere Zuhause & eigene Heim-WLANs:** Verwalte beliebig viele Wohnungen (z. B. *Mein Zuhause* und *Bei Freundin*) mit jeweils eigener Checkliste und eigenen WLAN-SSIDs. LeavingCheck wechselt automatisch per WLAN oder NFC-Tag ins richtige Zuhause (plus manueller Umschalter oben in der App).
+- **NFC Tap = Check & Offline-Sharing (v2):**
+  - **Bekannter Sticker:** Ein kurzer Tap wechselt automatisch ins richtige Zuhause, hakt den zugehörigen Punkt sofort ab, speichert den Zeitstempel und gibt Vibrationsfeedback.
+  - **Gemeinsame Nutzung auf mehreren Handys (100 % offline):** Beschriebene NFC-Tags enthalten im kompakten v2-Format Prüfpunkt-Name, Zuhause-Kennung und Android Application Record (`com.leavingcheck.app`). Scannt ein zweites Handy denselben Sticker, erkennt es Zuhause und Namen automatisch – ohne Cloud-Account und ohne Duplikate.
+  - **Neuer, leerer Sticker:** Legt den Prüfpunkt sofort automatisch im aktiven Zuhause an (bereits abgehakt) und öffnet ein fokussiertes Eingabefeld zur Benennung.
+- **Smarter Pro-Zuhause-WLAN-Rückkehr-Reset mit Karenzzeit (Standard: 10 Min.):**
+  - Jedes Zuhause verfolgt seine Abwesenheitszeit getrennt. Bei Rückkehr ins jeweilige Heim-WLAN nach Ablauf der Karenzzeit wird ausschließlich dieses Zuhause zurückgesetzt – niemals unterwegs und ohne andere Zuhause anzufassen.
 - **Täglicher Reset zur festen Uhrzeit:** Optionaler unabhängiger Reset einmal pro Tag ab einer frei wählbaren Uhrzeit (z. B. `04:00 Uhr`).
 - **Verlauf bleibt erhalten:** Beim automatischen oder manuellen Reset werden nur die Haken (`isChecked = false`) zurückgesetzt – der letzte Prüfzeitpunkt bleibt als Historie sichtbar.
 - **Design-Wahl:** Systemstandard, Heller Modus oder Dunkler Modus direkt in den Einstellungen.
@@ -67,24 +68,24 @@
 ## Erste Schritte & NFC-Sticker nutzen
 
 1. **Prüfpunkte pflegen:** Tippe auf das **+** unten rechts, um manuell einen Punkt anzulegen. Über das **⋮**-Menü an jedem Eintrag kannst du Punkte umbenennen, löschen oder eine NFC-Verknüpfung entfernen.
-2. **NFC-Sticker beschreiben (für Direktstart auch bei geschlossener App):**
-   - Wechsle unten in der Navigationsleiste auf den Tab **NFC-Tags**.
-   - Wähle einen Prüfpunkt aus (oder lege direkt dort einen neuen an) und halte einen leeren oder wiederbeschreibbaren NFC-Sticker (z. B. NTAG213/215/216) ca. 1 Sekunde ruhig an die Rückseite deines Smartphones.
-   - LeavingCheck schreibt einen eigenen NDEF-Datensatz plus **Android Application Record (`com.leavingcheck.app`)** auf den Sticker – damit startet Android künftig auch bei komplett geschlossener App direkt LeavingCheck (ohne Auswahldialog) und hakt exakt diesen Punkt ab.
-3. **Im Alltag abhaken:** Entsperrtes Handy kurz an die beklebten Stellen (z. B. Herd, Balkontür, Haustür) halten oder verbleibende Punkte manuell antippen, bis die Status-Karte grün wird. Unbekannte Sticker bei geöffneter App legen weiterhin automatisch einen neuen Punkt an.
+2. **NFC-Sticker beschreiben (Direktstart & gemeinsame Nutzung):**
+   - Wähle oben in der Leiste das gewünschte Zuhause aus und wechsle unten auf den Tab **NFC-Tags**.
+   - Wähle einen Prüfpunkt aus (oder lege direkt dort einen neuen an) und halte einen leeren oder wiederbeschreibbaren NFC-Sticker (NTAG213/215/216) ca. 1 Sekunde ruhig an die Rückseite deines Smartphones.
+   - LeavingCheck schreibt das kompakte Offline-v2-Format (Prüfpunkt-Name + Zuhause-Kennung) plus **Android Application Record (`com.leavingcheck.app`)** auf den Sticker – damit startet Android auch bei geschlossener App direkt LeavingCheck, wechselt ins passende Zuhause und funktioniert sofort auf einem zweiten Handy.
+3. **Im Alltag abhaken:** Entsperrtes Handy kurz an die beklebten Stellen (z. B. Herd, Balkontür, Haustür) halten oder verbleibende Punkte manuell antippen, bis die Status-Karte grün wird.
 
 ---
 
 ## Einstellungen & automatischer Reset
 
-Tippe oben rechts auf das **Zahnrad-Symbol (Einstellungen)**, um alle Automatik- und Design-Optionen zu konfigurieren:
+Tippe oben rechts auf das **Zahnrad-Symbol (Einstellungen)**, um alle Zuhause-, Automatik- und Design-Optionen zu konfigurieren:
 
 | Einstellung | Funktion & Erklärung |
 | :--- | :--- |
-| **Reset bei Rückkehr ins Heim-WLAN** | Setzt alle Haken automatisch zurück, sobald du nach einer Abwesenheit wieder mit deinem gespeicherten Heim-WLAN verbunden bist. Kein Dauer-Reset zu Hause und kein Reset unterwegs. |
-| **Mindest-Abwesenheitszeit (Karenzzeit)** | Legt fest, wie lange du mindestens außerhalb des Heim-WLANs gewesen sein musst (Standard: **10 Minuten**, wählbar `0 / 5 / 10 / 15 / 30 / 60 Min.`), bevor bei Rückkehr zurückgesetzt wird. Verhindert unnötige Resets beim kurzen Müllrausbringen. |
-| **Heim-WLAN-Name (SSID)** | Hinterlege dein Heim-WLAN manuell oder tippe auf *„Aktuelles WLAN“*. |
-| **Täglicher Reset zur festen Uhrzeit** | Setzt alle Haken einmal pro Tag ab der gewählten Uhrzeit (z. B. `04:00 Uhr`) automatisch zurück – völlig unabhängig vom WLAN. |
+| **Meine Zuhause & Heim-WLANs** | Lege mehrere Zuhause (z. B. *Mein Zuhause*, *Bei Freundin*) an und verknüpfe pro Zuhause eine oder mehrere WLAN-SSIDs (manuell oder per *„Aktuelles“*). |
+| **Reset bei Rückkehr ins Heim-WLAN** | Setzt nach Abwesenheit jeweils nur das Zuhause zurück, in dessen Heim-WLAN du zurückkehrst. Kein Dauer-Reset zu Hause und kein Reset unterwegs. |
+| **Mindest-Abwesenheitszeit (Karenzzeit)** | Legt fest, wie lange du mindestens außerhalb des jeweiligen Heim-WLANs gewesen sein musst (Standard: **10 Minuten**, wählbar `0 / 5 / 10 / 15 / 30 / 60 Min.`), bevor bei Rückkehr zurückgesetzt wird. |
+| **Täglicher Reset zur festen Uhrzeit** | Setzt alle Zuhause einmal pro Tag ab der gewählten Uhrzeit (z. B. `04:00 Uhr`) automatisch zurück – völlig unabhängig vom WLAN. |
 | **Erscheinungsbild (Dark Mode)** | Wähle zwischen **System**, **Hell** und **Dunkel**. |
 | **Kurzanleitung & GitHub-Link** | Kompakte Hilfe direkt in der App sowie Direktlink zu [github.com/raphuchur/LeavingCheck](https://github.com/raphuchur/LeavingCheck). |
 

@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 fun StatusSummaryCard(
     checkedCount: Int,
     totalCount: Int,
+    homeName: String? = null,
     modifier: Modifier = Modifier
 ) {
     val allChecked = totalCount > 0 && checkedCount == totalCount
@@ -48,10 +49,12 @@ fun StatusSummaryCard(
         else -> "Noch $remaining von $totalCount Punkten offen"
     }
 
+    val homePrefix = homeName?.takeIf { it.isNotBlank() }?.let { "$it · " } ?: ""
+
     val subtitle = when {
-        totalCount == 0 -> "Tippe auf + oder halte einen NFC-Sticker ans Gerät."
-        allChecked -> "Alle $totalCount Punkte wurden bestätigt."
-        else -> "$checkedCount von $totalCount erledigt · Tippe oder scanne NFC-Sticker"
+        totalCount == 0 -> "${homePrefix}Tippe auf + oder halte einen NFC-Sticker ans Gerät."
+        allChecked -> "${homePrefix}Alle $totalCount Punkte wurden bestätigt."
+        else -> "$homePrefix$checkedCount von $totalCount erledigt · Tippe oder scanne NFC-Sticker"
     }
 
     Card(

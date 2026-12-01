@@ -6,6 +6,7 @@ import {
   Circle,
   Edit3,
   ExternalLink,
+  Home,
   Link2Off,
   ListChecks,
   LocateFixed,
@@ -15,12 +16,14 @@ import {
   RotateCcw,
   Settings,
   Trash2,
+  Wifi,
   X,
 } from 'lucide-react';
 import {
   AppSettingsState,
   AppThemeMode,
   CheckItem,
+  HomeProfile,
   NfcWriteState,
   WifiPermissionState,
 } from '../types/leavingCheck';
@@ -30,6 +33,8 @@ const GITHUB_URL = 'https://github.com/raphuchur/LeavingCheck';
 const MIN_AWAY_PRESETS = [0, 5, 10, 15, 30, 60];
 
 interface MobilePreviewPhoneProps {
+  homes: HomeProfile[];
+  activeHome: HomeProfile;
   items: CheckItem[];
   settings: AppSettingsState;
   simulatedCurrentSsid: string | null;
@@ -39,6 +44,11 @@ interface MobilePreviewPhoneProps {
   nfcWriteState: NfcWriteState;
   snackbarMessage: string | null;
   isHighlighted?: boolean;
+  onSelectHome: (homeId: string) => void;
+  onAddHome: (name: string, initialWifiSsid: string | null, addStarterItems: boolean) => void;
+  onDeleteHome: (homeId: string) => void;
+  onAddWifiSsidToHome: (homeId: string, ssid: string) => void;
+  onRemoveWifiSsidFromHome: (homeId: string, ssid: string) => void;
   onToggleItem: (id: string) => void;
   onAddItem: (title: string) => void;
   onRenameItem: (id: string, title: string) => void;
@@ -50,7 +60,6 @@ interface MobilePreviewPhoneProps {
   onManualReset: () => void;
   onConfirmNewNfcName: (title: string) => void;
   onDismissNewNfcDialog: () => void;
-  onSaveHomeWifiSsid: (ssid: string | null) => void;
   onToggleHomeWifiReset: (enabled: boolean) => void;
   onSelectMinAwayMinutes: (minutes: number) => void;
   onUpdateDailyTimeReset: (enabled: boolean, timeHHmm?: string) => void;
@@ -58,6 +67,8 @@ interface MobilePreviewPhoneProps {
 }
 
 export function MobilePreviewPhone({
+  homes,
+  activeHome,
   items,
   settings,
   simulatedCurrentSsid,
@@ -67,6 +78,11 @@ export function MobilePreviewPhone({
   nfcWriteState,
   snackbarMessage,
   isHighlighted = false,
+  onSelectHome,
+  onAddHome,
+  onDeleteHome,
+  onAddWifiSsidToHome,
+  onRemoveWifiSsidFromHome,
   onToggleItem,
   onAddItem,
   onRenameItem,
@@ -78,7 +94,6 @@ export function MobilePreviewPhone({
   onManualReset,
   onConfirmNewNfcName,
   onDismissNewNfcDialog,
-  onSaveHomeWifiSsid,
   onToggleHomeWifiReset,
   onSelectMinAwayMinutes,
   onUpdateDailyTimeReset,
@@ -93,12 +108,18 @@ export function MobilePreviewPhone({
   const [renameValue, setRenameValue] = useState('');
   const [nfcDialogValue, setNfcDialogValue] = useState('');
   const [showSettingsSheet, setShowSettingsSheet] = useState(false);
-  const [ssidInput, setSsidInput] = useState(settings.homeWifiSsid ?? '');
+  const [editingHomeId, setEditingHomeId] = useState<string>(activeHome.id);
+  const [ssidInput, setSsidInput] = useState('');
+  const [newHomeName, setNewHomeName] = useState('');
+  const [newHomeWifi, setNewHomeWifi] = useState('');
+  const [newHomeAddStarters, setNewHomeAddStarters] = useState(true);
   const [wifiHint, setWifiHint] = useState<string | null>(null);
 
   const nfcInputRef = useRef<HTMLInputElement | null>(null);
   const addInputRef = useRef<HTMLInputElement | null>(null);
   const renameInputRef = useRef<HTMLInputElement | null>(null);
+
+  const editingHome = homes.find((h) => h.id === editingHomeId) ?? activeHome;
 
   useEffect(() => {
     if (pendingNewNfcItem) {
@@ -123,34 +144,32 @@ export function MobilePreviewPhone({
 
   useEffect(() => {
     if (showSettingsSheet) {
-      setSsidInput(settings.homeWifiSsid ?? '');
+      setEditingHomeId(activeHome.id);
+      setSsidInput('');
       setWifiHint(null);
     }
-  }, [showSettingsSheet, settings.homeWifiSsid]);
+  }, [showSettingsSheet, activeHome.id]);
 
   const totalCount = items.length;
   const checkedCount = items.filter((i) => i.isChecked).length;
   const remainingCount = totalCount - checkedCount;
   const allChecked = totalCount > 0 && remainingCount === 0;
 
-  const handleUseCurrentWifi = () => {
+  const handleUseCurrentWifi = (target: 'existing' | 'newHome') => {
     if (!permissions.fineLocationGranted) {
       onUpdatePermissions({
         ...permissions,
         fineLocationGranted: true,
         nearbyWifiGranted: true,
       });
-      if (simulatedCurrentSsid) {
-        setSsidInput(simulatedCurrentSsid);
-        setWifiHint(`Standortfreigabe erteilt · Aktuelles WLAN „${simulatedCurrentSsid}“ übernommen`);
-      } else {
-        setWifiHint('Standortfreigabe erteilt · Aktuell kein WLAN verbunden');
-      }
-      return;
     }
 
     if (simulatedCurrentSsid) {
-      setSsidInput(simulatedCurrentSsid);
+      if (target === 'newHome') {
+        setNewHomeWifi(simulatedCurrentSsid);
+      } else {
+        setSsidInput(simulatedCurrentSsid);
+      }
       setWifiHint(`Aktuelles WLAN erkannt: ${simulatedCurrentSsid}`);
     } else {
       setWifiHint('Aktuell nicht mit einem WLAN verbunden (wechsle rechts im Test-Panel).');
@@ -159,7 +178,7 @@ export function MobilePreviewPhone({
 
   return (
     <div
-      className={`relative flex min-h-[700px] flex-col overflow-hidden rounded-[28px] border bg-slate-50 shadow-sm transition-all duration-200 dark:bg-slate-900 ${
+      className={`relative flex min-h-[720px] flex-col overflow-hidden rounded-[28px] border bg-slate-50 shadow-sm transition-all duration-200 dark:bg-slate-900 ${
         isHighlighted
           ? 'border-blue-600 ring-4 ring-blue-600/20 dark:border-blue-400 dark:ring-blue-400/20'
           : 'border-slate-200 dark:border-slate-800'
@@ -179,8 +198,8 @@ export function MobilePreviewPhone({
             <button
               type="button"
               onClick={onManualReset}
-              title="Alle Punkte zurücksetzen"
-              aria-label="Alle Punkte zurücksetzen"
+              title={`Checkliste „${activeHome.name}“ zurücksetzen`}
+              aria-label="Aktuelles Zuhause zurücksetzen"
               className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
             >
               <RotateCcw className="h-5 w-5" />
@@ -199,6 +218,37 @@ export function MobilePreviewPhone({
         </div>
       </div>
 
+      {/* Horizontal Home Switcher Strip */}
+      <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto border-b border-slate-200/70 bg-white/80 px-3 py-2 dark:border-slate-800 dark:bg-slate-900/80">
+        {homes.map((home) => {
+          const isSelected = home.id === activeHome.id;
+          return (
+            <button
+              key={home.id}
+              type="button"
+              onClick={() => onSelectHome(home.id)}
+              className={`inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
+                isSelected
+                  ? 'border-blue-700 bg-blue-50 text-blue-900 dark:border-blue-500 dark:bg-blue-950/60 dark:text-blue-100'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
+              }`}
+            >
+              {isSelected && <Home className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+              <span className="max-w-[130px] truncate">{home.name}</span>
+            </button>
+          );
+        })}
+
+        <button
+          type="button"
+          onClick={() => setShowSettingsSheet(true)}
+          className="inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-dashed border-slate-300 px-2.5 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:border-slate-400 hover:text-slate-900 dark:border-slate-700 dark:text-slate-400 dark:hover:border-slate-600 dark:hover:text-slate-200"
+        >
+          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Zuhause</span>
+        </button>
+      </div>
+
       {/* Main Scrollable Content */}
       {phoneTab === 'checklist' ? (
         <div
@@ -207,179 +257,180 @@ export function MobilePreviewPhone({
             if (openMenuId !== null) setOpenMenuId(null);
           }}
         >
-        {/* Prominent Status Summary Card */}
-        <div
-          className={`flex items-center gap-4 rounded-2xl border p-4 transition-colors duration-200 ${
-            totalCount === 0
-              ? 'border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
-              : allChecked
-                ? 'border-emerald-200 bg-emerald-50 text-emerald-950 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-100'
-                : 'border-amber-200 bg-amber-50 text-amber-950 dark:border-amber-900/80 dark:bg-amber-950/45 dark:text-amber-100'
-          }`}
-        >
-          {allChecked ? (
-            <CheckCircle2
-              className="h-8 w-8 shrink-0 text-emerald-700 dark:text-emerald-400"
-              aria-hidden="true"
-            />
+          {/* Prominent Status Summary Card */}
+          <div
+            className={`flex items-center gap-4 rounded-2xl border p-4 transition-colors duration-200 ${
+              totalCount === 0
+                ? 'border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+                : allChecked
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-950 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-100'
+                  : 'border-amber-200 bg-amber-50 text-amber-950 dark:border-amber-900/80 dark:bg-amber-950/45 dark:text-amber-100'
+            }`}
+          >
+            {allChecked ? (
+              <CheckCircle2
+                className="h-8 w-8 shrink-0 text-emerald-700 dark:text-emerald-400"
+                aria-hidden="true"
+              />
+            ) : (
+              <AlertTriangle
+                className="h-8 w-8 shrink-0 text-amber-700 dark:text-amber-400"
+                aria-hidden="true"
+              />
+            )}
+            <div className="min-w-0">
+              <h2 className="text-base font-semibold leading-snug">
+                {totalCount === 0
+                  ? 'Noch keine Prüfpunkte'
+                  : allChecked
+                    ? 'Alles geprüft – bereit zum Gehen'
+                    : `Noch ${remainingCount} von ${totalCount} Punkten offen`}
+              </h2>
+              <p className="mt-0.5 text-xs opacity-80 tabular-nums">
+                {activeHome.name} ·{' '}
+                {totalCount === 0
+                  ? 'Tippe auf + oder scanne einen NFC-Sticker.'
+                  : allChecked
+                    ? `Alle ${totalCount} Prüfpunkte wurden bestätigt.`
+                    : `${checkedCount} von ${totalCount} erledigt · Tippen oder NFC scannen`}
+              </p>
+            </div>
+          </div>
+
+          {/* Checklist Items */}
+          {items.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center dark:border-slate-700 dark:bg-slate-900">
+              <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
+                Keine Punkte in „{activeHome.name}“
+              </p>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                Lege über das Plus-Symbol einen Punkt an oder halte einen NFC-Sticker an das Gerät.
+              </p>
+            </div>
           ) : (
-            <AlertTriangle
-              className="h-8 w-8 shrink-0 text-amber-700 dark:text-amber-400"
-              aria-hidden="true"
-            />
-          )}
-          <div className="min-w-0">
-            <h2 className="text-base font-semibold leading-snug">
-              {totalCount === 0
-                ? 'Noch keine Prüfpunkte'
-                : allChecked
-                  ? 'Alles geprüft – bereit zum Gehen'
-                  : `Noch ${remainingCount} von ${totalCount} Punkten offen`}
-            </h2>
-            <p className="mt-0.5 text-xs opacity-80 tabular-nums">
-              {totalCount === 0
-                ? 'Tippe auf + oder scanne einen NFC-Sticker.'
-                : allChecked
-                  ? `Alle ${totalCount} Prüfpunkte wurden bestätigt.`
-                  : `${checkedCount} von ${totalCount} erledigt · Tippen oder NFC-Sticker scannen`}
-            </p>
-          </div>
-        </div>
-
-        {/* Checklist Items */}
-        {items.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center dark:border-slate-700 dark:bg-slate-900">
-            <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
-              Deine Checkliste ist leer
-            </p>
-            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              Lege über das Plus-Symbol einen Punkt an oder halte einen NFC-Sticker an das Gerät.
-            </p>
-          </div>
-        ) : (
-          <ul className="space-y-2.5" aria-label="Prüfpunkte">
-            {items.map((item) => {
-              const isMenuOpen = openMenuId === item.id;
-              return (
-                <li
-                  key={item.id}
-                  className={`relative rounded-2xl border transition-colors duration-150 ${
-                    item.isChecked
-                      ? 'border-emerald-200/80 bg-emerald-50/45 dark:border-emerald-900/60 dark:bg-emerald-950/25'
-                      : 'border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-800/70'
-                  }`}
-                >
-                  <div className="flex items-center gap-2 pr-1">
-                    <button
-                      type="button"
-                      onClick={() => onToggleItem(item.id)}
-                      className="flex min-h-[60px] flex-1 items-center gap-3.5 px-4 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600"
-                    >
-                      {item.isChecked ? (
-                        <CheckCircle2
-                          className="h-6 w-6 shrink-0 text-emerald-700 dark:text-emerald-400"
-                          aria-hidden="true"
-                        />
-                      ) : (
-                        <Circle
-                          className="h-6 w-6 shrink-0 text-slate-400 dark:text-slate-500"
-                          aria-hidden="true"
-                        />
-                      )}
-
-                      <div className="min-w-0 flex-1">
-                        <div
-                          className={`truncate text-sm font-medium ${
-                            item.isChecked
-                              ? 'text-slate-500 line-through dark:text-slate-400'
-                              : 'text-slate-900 dark:text-slate-100'
-                          }`}
-                        >
-                          {item.title}
-                        </div>
-
-                        <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-slate-500 tabular-nums dark:text-slate-400">
-                          <span>{formatLastChecked(item.lastCheckedTimestamp)}</span>
-                          {item.nfcTagUid && (
-                            <>
-                              <span aria-hidden="true">·</span>
-                              <span
-                                className="inline-flex items-center gap-1 text-blue-700 dark:text-blue-400"
-                                title={`NFC-UID: ${item.nfcTagUid}`}
-                              >
-                                <Nfc className="h-3.5 w-3.5" aria-hidden="true" />
-                                <span>NFC</span>
-                              </span>
-                            </>
-                          )}
-                        </div>
-                      </div>
-                    </button>
-
-                    <div className="relative shrink-0">
+            <ul className="space-y-2.5" aria-label={`Prüfpunkte für ${activeHome.name}`}>
+              {items.map((item) => {
+                const isMenuOpen = openMenuId === item.id;
+                return (
+                  <li
+                    key={item.id}
+                    className={`relative rounded-2xl border transition-colors duration-150 ${
+                      item.isChecked
+                        ? 'border-emerald-200/80 bg-emerald-50/45 dark:border-emerald-900/60 dark:bg-emerald-950/25'
+                        : 'border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-800/70'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 pr-1">
                       <button
                         type="button"
-                        aria-label={`Optionen für ${item.title}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setOpenMenuId(isMenuOpen ? null : item.id);
-                        }}
-                        className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-white"
+                        onClick={() => onToggleItem(item.id)}
+                        className="flex min-h-[60px] flex-1 items-center gap-3.5 px-4 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600"
                       >
-                        <MoreVertical className="h-4 w-4" />
+                        {item.isChecked ? (
+                          <CheckCircle2
+                            className="h-6 w-6 shrink-0 text-emerald-700 dark:text-emerald-400"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <Circle
+                            className="h-6 w-6 shrink-0 text-slate-400 dark:text-slate-500"
+                            aria-hidden="true"
+                          />
+                        )}
+
+                        <div className="min-w-0 flex-1">
+                          <div
+                            className={`truncate text-sm font-medium ${
+                              item.isChecked
+                                ? 'text-slate-500 line-through dark:text-slate-400'
+                                : 'text-slate-900 dark:text-slate-100'
+                            }`}
+                          >
+                            {item.title}
+                          </div>
+
+                          <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-slate-500 tabular-nums dark:text-slate-400">
+                            <span>{formatLastChecked(item.lastCheckedTimestamp)}</span>
+                            {item.nfcTagUid && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span
+                                  className="inline-flex items-center gap-1 text-blue-700 dark:text-blue-400"
+                                  title={`NFC-UID: ${item.nfcTagUid}`}
+                                >
+                                  <Nfc className="h-3.5 w-3.5" aria-hidden="true" />
+                                  <span>{item.nfcTagProgrammed ? 'NFC v2' : 'NFC'}</span>
+                                </span>
+                              </>
+                            )}
+                          </div>
+                        </div>
                       </button>
 
-                      {isMenuOpen && (
-                        <div
-                          onClick={(e) => e.stopPropagation()}
-                          className="absolute right-2 top-11 z-20 w-56 rounded-xl border border-slate-200 bg-white py-1.5 shadow-lg dark:border-slate-700 dark:bg-slate-900"
+                      <div className="relative shrink-0">
+                        <button
+                          type="button"
+                          aria-label={`Optionen für ${item.title}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setOpenMenuId(isMenuOpen ? null : item.id);
+                          }}
+                          className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-white"
                         >
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setOpenMenuId(null);
-                              setRenameTarget(item);
-                            }}
-                            className="flex min-h-[40px] w-full items-center gap-2.5 px-3.5 text-left text-sm text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800"
-                          >
-                            <Edit3 className="h-4 w-4 text-slate-500" />
-                            <span>Umbenennen</span>
-                          </button>
+                          <MoreVertical className="h-4 w-4" />
+                        </button>
 
-                          {item.nfcTagUid && (
+                        {isMenuOpen && (
+                          <div
+                            onClick={(e) => e.stopPropagation()}
+                            className="absolute right-2 top-11 z-20 w-56 rounded-xl border border-slate-200 bg-white py-1.5 shadow-lg dark:border-slate-700 dark:bg-slate-900"
+                          >
                             <button
                               type="button"
                               onClick={() => {
                                 setOpenMenuId(null);
-                                onUnlinkNfcTag(item.id);
+                                setRenameTarget(item);
                               }}
                               className="flex min-h-[40px] w-full items-center gap-2.5 px-3.5 text-left text-sm text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800"
                             >
-                              <Link2Off className="h-4 w-4 text-slate-500" />
-                              <span>NFC-Verknüpfung entfernen</span>
+                              <Edit3 className="h-4 w-4 text-slate-500" />
+                              <span>Umbenennen</span>
                             </button>
-                          )}
 
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setOpenMenuId(null);
-                              onDeleteItem(item.id);
-                            }}
-                            className="flex min-h-[40px] w-full items-center gap-2.5 px-3.5 text-left text-sm text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                            <span>Löschen</span>
-                          </button>
-                        </div>
-                      )}
+                            {item.nfcTagUid && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenMenuId(null);
+                                  onUnlinkNfcTag(item.id);
+                                }}
+                                className="flex min-h-[40px] w-full items-center gap-2.5 px-3.5 text-left text-sm text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800"
+                              >
+                                <Link2Off className="h-4 w-4 text-slate-500" />
+                                <span>NFC-Verknüpfung entfernen</span>
+                              </button>
+                            )}
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                onDeleteItem(item.id);
+                              }}
+                              className="flex min-h-[40px] w-full items-center gap-2.5 px-3.5 text-left text-sm text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                              <span>Löschen</span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </div>
       ) : (
         <div className="flex-1 space-y-3.5 overflow-y-auto p-4 pb-6">
@@ -390,12 +441,12 @@ export function MobilePreviewPhone({
                 <Nfc className="mt-0.5 h-6 w-6 shrink-0 text-blue-700 dark:text-blue-400" />
                 <div>
                   <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-50">
-                    NFC-Sticker für Direktstart beschreiben
+                    NFC-Sticker für „{activeHome.name}“ beschreiben
                   </h2>
                   <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-                    Speichert Prüfpunkt-ID und Android Application Record (
-                    <code className="font-mono text-[11px]">com.leavingcheck.app</code>) auf dem
-                    Tag – öffnet LeavingCheck auch bei geschlossener App direkt und hakt ab.
+                    Speichert Prüfpunkt-Name, Zuhause-Kennung und App-Start (AAR) kompakt im
+                    Offline-v2-Format (NTAG213-geeignet) – funktioniert sofort auch auf dem Handy
+                    deiner Freundin.
                   </p>
                 </div>
               </div>
@@ -408,11 +459,11 @@ export function MobilePreviewPhone({
                 <Nfc className="mt-0.5 h-6 w-6 shrink-0 text-blue-700 dark:text-blue-400" />
                 <div className="min-w-0 flex-1">
                   <h2 className="text-sm font-semibold text-blue-950 dark:text-blue-100">
-                    Bereit: „{nfcWriteState.itemTitle}“
+                    Bereit: „{nfcWriteState.itemTitle}“ ({nfcWriteState.homeName})
                   </h2>
                   <p className="mt-1 text-xs leading-relaxed text-blue-900/85 dark:text-blue-200/85">
                     Halte jetzt deinen NFC-Sticker ans Smartphone (oder klicke rechts im Simulator
-                    auf einen Tag, um ihn mit NDEF + AAR zu beschreiben).
+                    auf einen Tag, um NDEF v2 + AAR zu schreiben).
                   </p>
                 </div>
               </div>
@@ -438,8 +489,9 @@ export function MobilePreviewPhone({
                     Sticker für „{nfcWriteState.itemTitle}“ beschrieben
                   </h2>
                   <p className="mt-1 text-xs leading-relaxed text-emerald-900/85 dark:text-emerald-200/85">
-                    UID <span className="font-mono">{nfcWriteState.tagUidHex}</span> · NDEF + AAR
-                    gespeichert. Öffnet LeavingCheck künftig auch bei geschlossener App.
+                    UID <span className="font-mono">{nfcWriteState.tagUidHex}</span> ·{' '}
+                    {nfcWriteState.homeName} · NDEF v2 + AAR ({nfcWriteState.byteCount} Bytes)
+                    gespeichert.
                   </p>
                 </div>
               </div>
@@ -455,13 +507,15 @@ export function MobilePreviewPhone({
             }}
             className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-blue-100/80 px-4 py-2.5 text-xs font-semibold text-blue-900 transition-colors hover:bg-blue-100 dark:bg-blue-950/70 dark:text-blue-100 dark:hover:bg-blue-950"
           >
-            <Plus className="h-4 w-4" />
-            <span>Neuen Prüfpunkt anlegen &amp; Tag beschreiben</span>
+            <Plus className="h-4 w-4 shrink-0" />
+            <span className="truncate">
+              Neuen Punkt für „{activeHome.name}“ anlegen &amp; beschreiben
+            </span>
           </button>
 
           <div>
             <p className="mb-2 text-xs font-semibold text-slate-500 dark:text-slate-400">
-              Prüfpunkt zum Beschreiben auswählen
+              Prüfpunkte in „{activeHome.name}“
             </p>
             <ul className="space-y-2">
               {items.map((item) => {
@@ -491,7 +545,7 @@ export function MobilePreviewPhone({
                         </div>
                         <div className="truncate text-[11px] text-slate-500 dark:text-slate-400">
                           {item.nfcTagProgrammed
-                            ? `AAR beschrieben (${item.nfcTagUid})`
+                            ? `v2 + AAR beschrieben (${item.nfcTagUid})`
                             : item.nfcTagUid
                               ? `Nur UID verknüpft (${item.nfcTagUid})`
                               : 'Noch kein Sticker · Tippen zum Beschreiben'}
@@ -535,7 +589,7 @@ export function MobilePreviewPhone({
         </button>
       )}
 
-      {/* Material 3 Bottom NavigationBar (2 Thumb-Zone Destinations) */}
+      {/* Material 3 Bottom NavigationBar */}
       <nav
         aria-label="App-Navigation"
         className="grid h-16 shrink-0 grid-cols-2 border-t border-slate-200/80 bg-white/95 backdrop-blur-sm dark:border-slate-800 dark:bg-slate-900/95"
@@ -570,7 +624,7 @@ export function MobilePreviewPhone({
         </button>
       </nav>
 
-      {/* Dialog: Add Item (Checklist or Direct NFC Write) */}
+      {/* Dialog: Add Item */}
       {showAddDialog && (
         <div className="absolute inset-0 z-30 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-xs">
           <form
@@ -588,7 +642,9 @@ export function MobilePreviewPhone({
             className="w-full max-w-sm rounded-3xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-700 dark:bg-slate-900"
           >
             <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-50">
-              {addDialogMode === 'nfc' ? 'Neuer Punkt für NFC-Tag' : 'Neuer Prüfpunkt'}
+              {addDialogMode === 'nfc'
+                ? `Neuer NFC-Punkt (${activeHome.name})`
+                : `Neuer Punkt (${activeHome.name})`}
             </h3>
             <label className="mt-4 block text-xs font-medium text-slate-600 dark:text-slate-400">
               Bezeichnung
@@ -687,8 +743,8 @@ export function MobilePreviewPhone({
               Neuen NFC-Check benennen
             </h3>
             <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-              Sticker erkannt und sofort als erledigt markiert. Gib jetzt einen Namen ein (z. B.
-              „Wohnungstür“).
+              Sticker erkannt und in „{activeHome.name}“ sofort abgehakt. Gib jetzt einen Namen
+              ein.
             </p>
             <input
               ref={nfcInputRef}
@@ -750,50 +806,188 @@ export function MobilePreviewPhone({
             </div>
 
             <div className="space-y-5 divide-y divide-slate-100 dark:divide-slate-800">
-              {/* 1. Home Wi-Fi Return Reset with Grace Period */}
+              {/* 1. Multi-Home & Wi-Fi Manager */}
               <div className="space-y-3">
-                <ToggleSettingRow
-                  label="Reset bei Rückkehr ins Heim-WLAN"
-                  description="Setzt alle Haken erst dann zurück, wenn du nach einer Abwesenheit wieder im Heim-WLAN bist – niemals unterwegs."
-                  checked={settings.homeWifiResetEnabled}
-                  onChange={onToggleHomeWifiReset}
-                />
-
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                    Heim-WLAN-Name (SSID)
-                  </label>
+                  <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    Meine Zuhause &amp; Heim-WLANs
+                  </div>
+                  <p className="mt-0.5 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+                    Hinterlege pro Zuhause ein oder mehrere WLANs. Beim Verbinden wechselt
+                    LeavingCheck automatisch dorthin.
+                  </p>
+                </div>
+
+                {/* Home selector buttons inside Settings */}
+                <div className="flex flex-wrap gap-1.5">
+                  {homes.map((home) => {
+                    const selected = home.id === editingHome.id;
+                    return (
+                      <button
+                        key={home.id}
+                        type="button"
+                        onClick={() => {
+                          setEditingHomeId(home.id);
+                          onSelectHome(home.id);
+                        }}
+                        className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
+                          selected
+                            ? 'border-blue-700 bg-blue-50 text-blue-900 dark:border-blue-500 dark:bg-blue-950/60 dark:text-blue-100'
+                            : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300'
+                        }`}
+                      >
+                        <Home className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>{home.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Selected Home Wi-Fi Editor */}
+                <div className="space-y-2.5 rounded-2xl bg-slate-50 p-3.5 dark:bg-slate-800/70">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                        {editingHome.name}
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                        {editingHome.wifiSsids.length > 0
+                          ? `WLANs: ${editingHome.wifiSsids.join(' · ')}`
+                          : 'Noch kein Heim-WLAN hinterlegt'}
+                      </div>
+                    </div>
+                    {homes.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => onDeleteHome(editingHome.id)}
+                        aria-label={`Zuhause ${editingHome.name} löschen`}
+                        className="flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    )}
+                  </div>
+
+                  {editingHome.wifiSsids.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {editingHome.wifiSsids.map((ssid) => (
+                        <button
+                          key={ssid}
+                          type="button"
+                          onClick={() => onRemoveWifiSsidFromHome(editingHome.id, ssid)}
+                          title={`WLAN „${ssid}“ entfernen`}
+                          className="inline-flex min-h-[30px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:border-red-300 hover:text-red-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-red-800 dark:hover:text-red-400"
+                        >
+                          <Wifi className="h-3 w-3 text-blue-700 dark:text-blue-400" />
+                          <span>{ssid}</span>
+                          <X className="h-3 w-3 opacity-60" />
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
                   <input
                     type="text"
                     value={ssidInput}
                     onChange={(e) => setSsidInput(e.target.value)}
-                    placeholder="z. B. FRITZ!Box-Zuhause"
-                    className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                    placeholder={`WLAN für „${editingHome.name}“ (SSID)`}
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                   />
+
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleUseCurrentWifi('existing')}
+                      className="flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                    >
+                      <LocateFixed className="h-3.5 w-3.5 text-blue-700 dark:text-blue-400" />
+                      <span>Aktuelles</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!ssidInput.trim()}
+                      onClick={() => {
+                        if (ssidInput.trim()) {
+                          onAddWifiSsidToHome(editingHome.id, ssidInput);
+                          setSsidInput('');
+                        }
+                      }}
+                      className="min-h-[38px] flex-1 rounded-xl bg-blue-700 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-blue-800 disabled:opacity-50 dark:bg-blue-600 dark:hover:bg-blue-500"
+                    >
+                      WLAN speichern
+                    </button>
+                  </div>
                 </div>
 
-                <div className="flex gap-2">
+                {/* Add New Home Form */}
+                <div className="space-y-2 rounded-2xl border border-slate-200 p-3.5 dark:border-slate-800">
+                  <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                    Neues Zuhause anlegen
+                  </div>
+                  <input
+                    type="text"
+                    value={newHomeName}
+                    onChange={(e) => setNewHomeName(e.target.value)}
+                    placeholder="Name, z. B. Bei Eltern oder Büro"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                  />
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={newHomeWifi}
+                      onChange={(e) => setNewHomeWifi(e.target.value)}
+                      placeholder="Heim-WLAN (optional)"
+                      className="min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleUseCurrentWifi('newHome')}
+                      title="Aktuelles WLAN übernehmen"
+                      aria-label="Aktuelles WLAN übernehmen"
+                      className="flex min-h-[36px] min-w-[36px] items-center justify-center rounded-xl border border-slate-300 bg-slate-50 text-blue-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-blue-400"
+                    >
+                      <LocateFixed className="h-4 w-4" />
+                    </button>
+                  </div>
+                  <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
+                    <input
+                      type="checkbox"
+                      checked={newHomeAddStarters}
+                      onChange={(e) => setNewHomeAddStarters(e.target.checked)}
+                      className="h-4 w-4 rounded border-slate-300 text-blue-700"
+                    />
+                    <span>Standard-Prüfpunkte mit anlegen</span>
+                  </label>
                   <button
                     type="button"
-                    onClick={handleUseCurrentWifi}
-                    className="flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-800 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
+                    disabled={!newHomeName.trim()}
+                    onClick={() => {
+                      if (newHomeName.trim()) {
+                        onAddHome(newHomeName, newHomeWifi.trim() || null, newHomeAddStarters);
+                        setNewHomeName('');
+                        setNewHomeWifi('');
+                      }
+                    }}
+                    className="flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3 py-2 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-40 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white"
                   >
-                    <LocateFixed className="h-3.5 w-3.5 text-blue-700 dark:text-blue-400" />
-                    <span>Aktuelles WLAN</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!ssidInput.trim()}
-                    onClick={() => onSaveHomeWifiSsid(ssidInput)}
-                    className="min-h-[40px] flex-1 rounded-xl bg-blue-700 px-3 py-2 text-xs font-medium text-white hover:bg-blue-800 disabled:opacity-50 dark:bg-blue-600 dark:hover:bg-blue-500"
-                  >
-                    SSID speichern
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Zuhause hinzufügen</span>
                   </button>
                 </div>
 
                 {wifiHint && (
                   <p className="text-xs font-medium text-blue-700 dark:text-blue-400">{wifiHint}</p>
                 )}
+              </div>
+
+              {/* 2. Per-Home Wi-Fi Return Reset with Grace Period */}
+              <div className="space-y-3 pt-4">
+                <ToggleSettingRow
+                  label="Reset bei Rückkehr ins Heim-WLAN"
+                  description="Setzt nach Abwesenheit jeweils nur das Zuhause zurück, in dessen WLAN du zurückkehrst – niemals unterwegs."
+                  checked={settings.homeWifiResetEnabled}
+                  onChange={onToggleHomeWifiReset}
+                />
 
                 {settings.homeWifiResetEnabled && (
                   <div className="space-y-2 pt-1">
@@ -830,19 +1024,13 @@ export function MobilePreviewPhone({
                     </div>
                   </div>
                 )}
-
-                <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
-                  Hinweis: Android verlangt für den WLAN-Namen die Standortfreigabe
-                  (ACCESS_FINE_LOCATION / ACCESS_BACKGROUND_LOCATION). Es werden keine GPS-Daten
-                  gespeichert.
-                </p>
               </div>
 
-              {/* 2. Daily Fixed Time Reset */}
+              {/* 3. Daily Fixed Time Reset */}
               <div className="space-y-3 pt-4">
                 <ToggleSettingRow
                   label="Täglicher Reset zur festen Uhrzeit"
-                  description="Setzt alle Haken einmal täglich ab der eingestellten Uhrzeit automatisch zurück – völlig unabhängig vom WLAN. Zeitstempel bleiben erhalten."
+                  description="Setzt alle Zuhause einmal täglich ab der eingestellten Uhrzeit automatisch zurück – unabhängig vom WLAN."
                   checked={settings.dailyTimeResetEnabled}
                   onChange={(enabled) => onUpdateDailyTimeReset(enabled)}
                 />
@@ -870,7 +1058,7 @@ export function MobilePreviewPhone({
                 )}
               </div>
 
-              {/* 3. Dark Mode / Appearance */}
+              {/* 4. Dark Mode / Appearance */}
               <div className="space-y-2.5 pt-4">
                 <div>
                   <div className="text-sm font-medium text-slate-900 dark:text-slate-100">
@@ -908,7 +1096,7 @@ export function MobilePreviewPhone({
                 </div>
               </div>
 
-              {/* 4. Short In-App Guide */}
+              {/* 5. Short In-App Guide */}
               <div className="space-y-1.5 pt-4">
                 <div className="flex items-center gap-1.5 text-sm font-medium text-slate-900 dark:text-slate-100">
                   <BookOpen className="h-4 w-4 text-slate-500" aria-hidden="true" />
@@ -916,25 +1104,21 @@ export function MobilePreviewPhone({
                 </div>
                 <ul className="space-y-1 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
                   <li>
-                    • Tippe auf einen Punkt oder halte einen NFC-Sticker ans Gerät, um ihn sofort
-                    abzuhaken.
+                    • Lege mehrere Zuhause (z. B. Mein Zuhause &amp; Bei Freundin) mit eigenen
+                    Heim-WLANs an.
                   </li>
                   <li>
-                    • Unbekannte NFC-Sticker legen automatisch einen neuen Check an und fragen
-                    direkt nach dem Namen.
+                    • NFC-Tags speichern Prüfpunkt-Name, Zuhause-Kennung und App-Start (AAR) –
+                    beide Handys nutzen dieselben Sticker offline.
                   </li>
                   <li>
-                    • Homescreen-Widget: Lang auf den Android-Startbildschirm tippen → Widgets →
-                    LeavingCheck (2×1 bis 4×2).
-                  </li>
-                  <li>
-                    • Jeder Reset entfernt nur die Haken – der letzte Prüfzeitpunkt bleibt als
-                    Verlauf erhalten.
+                    • Jeder WLAN-Reset setzt nur das jeweilige Zuhause zurück und erhält den
+                    letzten Prüfzeitpunkt.
                   </li>
                 </ul>
               </div>
 
-              {/* 5. GitHub Link & Version */}
+              {/* 6. GitHub Link */}
               <div className="space-y-2 pt-4">
                 <a
                   href={GITHUB_URL}
@@ -945,9 +1129,6 @@ export function MobilePreviewPhone({
                   <span>GitHub: raphuchur/LeavingCheck</span>
                   <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                 </a>
-                <p className="text-center font-mono text-[11px] text-slate-400">
-                  APK-Muster: leavingCheck_1.0.x.apk
-                </p>
               </div>
             </div>
           </div>
@@ -977,14 +1158,13 @@ function ToggleSettingRow({ label, description, checked, onChange }: ToggleSetti
         type="button"
         role="switch"
         aria-checked={checked}
-        aria-label={label}
         onClick={() => onChange(!checked)}
-        className={`relative mt-0.5 inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 ${
+        className={`relative mt-0.5 inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 ${
           checked ? 'bg-blue-700 dark:bg-blue-500' : 'bg-slate-300 dark:bg-slate-700'
         }`}
       >
         <span
-          className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+          className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-xs transition-transform ${
             checked ? 'translate-x-6' : 'translate-x-1'
           }`}
         />

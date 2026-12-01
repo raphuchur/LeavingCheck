@@ -1,7 +1,18 @@
 export type AppThemeMode = 'system' | 'light' | 'dark';
 
+export interface HomeProfile {
+  id: string;
+  shareKey: string;
+  name: string;
+  wifiSsids: string[];
+  wasAwayFromWifi: boolean;
+  leftWifiTimestamp: number | null;
+  lastAutoResetTimestamp: number | null;
+}
+
 export interface CheckItem {
   id: string;
+  homeId: string;
   title: string;
   nfcTagUid: string | null;
   nfcTagProgrammed?: boolean;
@@ -9,17 +20,22 @@ export interface CheckItem {
   lastCheckedTimestamp: number | null;
 }
 
+export interface SharedNfcTagPayload {
+  itemIdPrefix?: string;
+  homeShareKey: string;
+  homeName: string;
+  itemTitle: string;
+}
+
 export type NfcWriteState =
   | { status: 'idle' }
-  | { status: 'ready'; itemId: string; itemTitle: string }
-  | { status: 'success'; itemTitle: string; tagUidHex: string };
+  | { status: 'ready'; itemId: string; itemTitle: string; homeName: string }
+  | { status: 'success'; itemTitle: string; homeName: string; tagUidHex: string; byteCount: number };
 
 export interface AppSettingsState {
-  homeWifiSsid: string | null;
+  activeHomeId: string;
   homeWifiResetEnabled: boolean;
   minAwayMinutesForReset: number;
-  wasAwayFromHomeWifi: boolean;
-  leftHomeWifiTimestamp: number | null;
   dailyTimeResetEnabled: boolean;
   dailyResetTime: string; // "HH:mm", e.g. "04:00"
   lastDailyResetDate: string | null; // "YYYY-MM-DD"

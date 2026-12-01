@@ -1,5 +1,6 @@
 import { AndroidProjectFile } from '../types/leavingCheck';
 
+import homeProfileKt from '../../app/src/main/java/com/leavingcheck/app/data/HomeProfile.kt?raw';
 import checkItemKt from '../../app/src/main/java/com/leavingcheck/app/data/CheckItem.kt?raw';
 import appSettingsStateKt from '../../app/src/main/java/com/leavingcheck/app/data/AppSettingsState.kt?raw';
 import leavingCheckRepositoryKt from '../../app/src/main/java/com/leavingcheck/app/data/LeavingCheckRepository.kt?raw';
@@ -13,45 +14,52 @@ import homeWifiCheckWorkerKt from '../../app/src/main/java/com/leavingcheck/app/
 
 export const ANDROID_CORE_KOTLIN_FILES: AndroidProjectFile[] = [
   {
+    path: 'app/src/main/java/com/leavingcheck/app/data/HomeProfile.kt',
+    category: 'Daten & Persistenz',
+    language: 'kotlin',
+    summary: 'Zuhause-Profil mit eigener WLAN-Liste, NFC-ShareKey und getrenntem Abwesenheits-Status',
+    content: homeProfileKt,
+  },
+  {
     path: 'app/src/main/java/com/leavingcheck/app/data/CheckItem.kt',
     category: 'Daten & Persistenz',
     language: 'kotlin',
-    summary: 'Serialisierbares Datenmodell für Checklisten-Einträge inkl. NFC-UID und Zeitstempel',
+    summary: 'Serialisierbares Datenmodell für Checklisten-Einträge inkl. homeId, NFC-UID und Zeitstempel',
     content: checkItemKt,
   },
   {
     path: 'app/src/main/java/com/leavingcheck/app/data/AppSettingsState.kt',
     category: 'Daten & Persistenz',
     language: 'kotlin',
-    summary: 'Persistente Einstellungen für Heim-WLAN-Rückkehr mit 10-Min-Karenzzeit, Uhrzeit-Reset & Dark Mode',
+    summary: 'Persistente Einstellungen für aktives Zuhause, WLAN-Karenzzeit, Uhrzeit-Reset & Dark Mode',
     content: appSettingsStateKt,
   },
   {
     path: 'app/src/main/java/com/leavingcheck/app/data/LeavingCheckRepository.kt',
     category: 'Daten & Persistenz',
     language: 'kotlin',
-    summary: 'DataStore-Persistenz mit Heim-WLAN-Rückkehr-Karenzzeit, Uhrzeit-Reset und automatischer Widget-Aktualisierung',
+    summary: 'DataStore-Persistenz für mehrere Zuhause, getrennte WLAN-Karenzzeit-Resets, Offline-v2-NFC & Widget-Sync',
     content: leavingCheckRepositoryKt,
   },
   {
     path: 'app/src/main/java/com/leavingcheck/app/widget/LeavingCheckWidgetProvider.kt',
     category: 'Homescreen-Widget',
     language: 'kotlin',
-    summary: 'Responsives Android-Homescreen-Anzeigewidget (2×1 bis 4×2) mit Status, letztem Prüfzeitpunkt & App-Start bei Klick',
+    summary: 'Responsives Android-Homescreen-Anzeigewidget (2×1 bis 4×2) mit aktivem Zuhause, Status & App-Start bei Klick',
     content: leavingCheckWidgetProviderKt,
   },
   {
     path: 'app/src/main/java/com/leavingcheck/app/nfc/NfcTagParser.kt',
     category: 'NFC & WLAN',
     language: 'kotlin',
-    summary: 'Extrahiert Hardware-UID sowie LeavingCheck-NDEF-Payload-ID aus NFC-Intents (Android 8–15)',
+    summary: 'Extrahiert Hardware-UID sowie LeavingCheck-NDEF-Payload v1 & v2 (Punkt + Zuhause) aus NFC-Intents',
     content: nfcTagParserKt,
   },
   {
     path: 'app/src/main/java/com/leavingcheck/app/nfc/NfcTagWriter.kt',
     category: 'NFC & WLAN',
     language: 'kotlin',
-    summary: 'Beschreibt Ndef- & NdefFormatable-Tags mit Custom-MIME + Android Application Record (AAR) für Direktstart',
+    summary: 'Beschreibt Ndef- & NdefFormatable-Tags im NTAG213-optimierten Offline-v2-Format + Android Application Record (AAR)',
     content: nfcTagWriterKt,
   },
   {

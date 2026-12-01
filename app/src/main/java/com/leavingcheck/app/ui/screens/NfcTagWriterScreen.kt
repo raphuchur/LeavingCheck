@@ -38,6 +38,7 @@ import com.leavingcheck.app.viewmodel.NfcWriteStatus
 
 @Composable
 fun NfcTagWriterScreen(
+    activeHomeName: String,
     items: List<CheckItem>,
     writeStatus: NfcWriteStatus,
     onSelectItemToWrite: (CheckItem) -> Unit,
@@ -64,6 +65,7 @@ fun NfcTagWriterScreen(
     ) {
         item(key = "nfc_writer_status_card") {
             NfcWriterStatusCard(
+                activeHomeName = activeHomeName,
                 writeStatus = writeStatus,
                 onCancelWrite = onCancelWrite,
                 onRetry = { item -> onSelectItemToWrite(item) }
@@ -82,15 +84,17 @@ fun NfcTagWriterScreen(
                     modifier = Modifier.size(18.dp)
                 )
                 Text(
-                    text = "  Neuen Prüfpunkt anlegen & Tag beschreiben",
-                    fontWeight = FontWeight.Medium
+                    text = "  Neuen Punkt für „$activeHomeName“ anlegen & beschreiben",
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
 
         item(key = "nfc_writer_section_header") {
             Text(
-                text = "Prüfpunkt zum Beschreiben auswählen",
+                text = "Prüfpunkte in „$activeHomeName“",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -108,7 +112,7 @@ fun NfcTagWriterScreen(
                     )
                 ) {
                     Text(
-                        text = "Noch keine Prüfpunkte vorhanden. Lege oben einen neuen Punkt an, um direkt einen NFC-Sticker dafür zu beschreiben.",
+                        text = "Noch keine Prüfpunkte in „$activeHomeName“. Lege oben einen neuen Punkt an, um direkt einen NFC-Sticker dafür zu beschreiben.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(16.dp)
@@ -130,6 +134,7 @@ fun NfcTagWriterScreen(
 
 @Composable
 private fun NfcWriterStatusCard(
+    activeHomeName: String,
     writeStatus: NfcWriteStatus,
     onCancelWrite: () -> Unit,
     onRetry: (CheckItem) -> Unit
@@ -159,13 +164,13 @@ private fun NfcWriterStatusCard(
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            text = "NFC-Sticker für Direktstart beschreiben",
+                            text = "NFC-Sticker für „$activeHomeName“ beschreiben",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Wähle unten einen Prüfpunkt aus. Beim Beschreiben werden Prüfpunkt-ID und Android Application Record gespeichert – so öffnet sich LeavingCheck beim Dranhalten auch bei geschlossener App direkt und hakt den Punkt ab.",
+                            text = "Speichert Prüfpunkt-Name, Zuhause-Kennung und App-Start (AAR) kompakt im Offline-v2-Format – startet LeavingCheck auch bei geschlossener App und funktioniert direkt auf einem zweiten Handy.",
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
@@ -199,7 +204,7 @@ private fun NfcWriterStatusCard(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Bereit: „${writeStatus.targetItem.title}“",
+                                text = "Bereit: „${writeStatus.targetItem.title}“ (${writeStatus.homeName})",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -251,7 +256,7 @@ private fun NfcWriterStatusCard(
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = "Bitte Sticker für „${writeStatus.targetItem.title}“ kurz ruhig halten.",
+                            text = "Bitte Sticker für „${writeStatus.targetItem.title}“ (${writeStatus.homeName}) kurz ruhig halten.",
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
@@ -288,7 +293,7 @@ private fun NfcWriterStatusCard(
                         )
                         val uidHint = writeStatus.tagUidHex?.let { "UID $it · " } ?: ""
                         Text(
-                            text = "${uidHint}NDEF + App-Start (AAR) gespeichert. Beim Dranhalten öffnet sich LeavingCheck künftig auch bei geschlossener App und hakt sofort ab.",
+                            text = "${uidHint}${writeStatus.homeName} · NDEF v2 + AAR (${writeStatus.byteCount} Bytes) gespeichert. Startet LeavingCheck direkt und funktioniert auch auf weiteren Handys offline.",
                             style = MaterialTheme.typography.bodySmall
                         )
                     }

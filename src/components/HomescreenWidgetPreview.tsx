@@ -4,11 +4,15 @@ import { CheckItem } from '../types/leavingCheck';
 import { formatWidgetTimestamp } from '../utils/timeFormat';
 
 interface HomescreenWidgetPreviewProps {
+  activeHomeName: string;
+  hasMultipleHomes: boolean;
   items: CheckItem[];
   onWidgetClick: () => void;
 }
 
 export function HomescreenWidgetPreview({
+  activeHomeName,
+  hasMultipleHomes,
   items,
   onWidgetClick,
 }: HomescreenWidgetPreviewProps) {
@@ -18,6 +22,7 @@ export function HomescreenWidgetPreview({
   const openItems = items.filter((i) => !i.isChecked);
   const checked = total - openItems.length;
   const allChecked = total > 0 && openItems.length === 0;
+  const homePrefix = hasMultipleHomes ? `${activeHomeName} · ` : '';
 
   const latestCheckedTs = items.reduce<number | null>((max, item) => {
     if (item.lastCheckedTimestamp === null) return max;
@@ -41,7 +46,8 @@ export function HomescreenWidgetPreview({
             Android Homescreen-Widget (Live-Vorschau)
           </h2>
           <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-400">
-            Zeigt Status und letzten Prüfzeitpunkt. Ein Klick öffnet LeavingCheck zum Abhaken.
+            Zeigt das aktive Zuhause, den Status und den letzten Prüfzeitpunkt. Ein Klick öffnet
+            LeavingCheck.
           </p>
         </div>
 
@@ -97,10 +103,10 @@ export function HomescreenWidgetPreview({
             <div className="min-w-0 flex-1">
               <div className="truncate text-sm font-bold leading-tight">
                 {total === 0
-                  ? 'Keine Punkte'
+                  ? `${homePrefix}Keine Punkte`
                   : allChecked
-                    ? 'Alles geprüft'
-                    : `${openItems.length} von ${total} offen`}
+                    ? `${homePrefix}Alles geprüft`
+                    : `${homePrefix}${openItems.length} von ${total} offen`}
               </div>
               <div className="mt-0.5 truncate text-xs opacity-80 tabular-nums">
                 {total === 0 ? 'Tippen zum Anlegen' : `Zuletzt: ${formattedTime}`}
@@ -112,11 +118,11 @@ export function HomescreenWidgetPreview({
             <div className="mt-3 border-t border-black/10 pt-2.5 dark:border-white/10">
               {total === 0 ? (
                 <p className="text-xs opacity-80">
-                  Lege Prüfpunkte an oder scanne einen NFC-Sticker.
+                  Lege Prüfpunkte für {activeHomeName} an oder scanne einen NFC-Sticker.
                 </p>
               ) : allChecked ? (
                 <p className="text-xs opacity-85">
-                  Alle {total} Punkte bestätigt – bereit zum Gehen.
+                  Alle {total} Punkte in „{activeHomeName}“ bestätigt – bereit zum Gehen.
                 </p>
               ) : (
                 <ul className="space-y-0.5 text-xs opacity-90">
@@ -135,7 +141,9 @@ export function HomescreenWidgetPreview({
 
               <div className="mt-2.5 flex items-center justify-between text-[11px] font-semibold text-blue-700 dark:text-blue-400">
                 <span>
-                  {allChecked ? `${checked}/${total} erledigt · App öffnen` : 'Tippen zum Abhaken'}
+                  {allChecked
+                    ? `${checked}/${total} erledigt · App öffnen`
+                    : `${activeHomeName} · Tippen zum Abhaken`}
                 </span>
                 <ExternalLink className="h-3 w-3" aria-hidden="true" />
               </div>

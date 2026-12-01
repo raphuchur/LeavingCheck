@@ -6,6 +6,7 @@ import java.util.UUID
 @Serializable
 data class CheckItem(
     val id: String = UUID.randomUUID().toString(),
+    val homeId: String = DEFAULT_HOME_ID,
     val title: String,
     val nfcTagUid: String? = null,
     val isChecked: Boolean = false,
