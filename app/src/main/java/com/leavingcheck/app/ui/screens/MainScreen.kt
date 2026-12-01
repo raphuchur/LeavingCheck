@@ -39,6 +39,7 @@ import com.leavingcheck.app.ui.components.AddOrRenameItemDialog
 import com.leavingcheck.app.ui.components.CheckItemRow
 import com.leavingcheck.app.ui.components.HomeSelectorBar
 import com.leavingcheck.app.ui.components.NewNfcTagNameDialog
+import com.leavingcheck.app.ui.components.OnboardingTutorialDialog
 import com.leavingcheck.app.ui.components.SettingsBottomSheet
 import com.leavingcheck.app.ui.components.StatusSummaryCard
 import com.leavingcheck.app.viewmodel.LeavingCheckViewModel
@@ -259,7 +260,17 @@ fun MainScreen(viewModel: LeavingCheckViewModel) {
             onSelectMinAwayMinutes = viewModel::onSelectMinAwayMinutes,
             onUpdateDailyTimeReset = viewModel::onUpdateDailyTimeReset,
             onSelectThemeMode = viewModel::onSelectThemeMode,
+            onRestartTutorial = {
+                showSettingsSheet = false
+                viewModel.onOpenTutorial()
+            },
             onDismiss = { showSettingsSheet = false }
+        )
+    }
+
+    if (uiState.shouldShowTutorial) {
+        OnboardingTutorialDialog(
+            onFinish = viewModel::onCompleteOnboarding
         )
     }
 }

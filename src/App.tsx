@@ -19,6 +19,7 @@ export default function App() {
   const [isExporting, setIsExporting] = useState<boolean>(false);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
   const [phoneHighlighted, setPhoneHighlighted] = useState<boolean>(false);
+  const [showTutorial, setShowTutorial] = useState<boolean>(false);
 
   const phoneContainerRef = useRef<HTMLDivElement | null>(null);
   const state = useLeavingCheckState();
@@ -46,6 +47,13 @@ export default function App() {
 
   const handleWidgetClick = () => {
     state.notifyWidgetOpenedApp();
+    setPhoneHighlighted(true);
+    phoneContainerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    window.setTimeout(() => setPhoneHighlighted(false), 1200);
+  };
+
+  const handleOpenTutorialFromBench = () => {
+    setShowTutorial(true);
     setPhoneHighlighted(true);
     phoneContainerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     window.setTimeout(() => setPhoneHighlighted(false), 1200);
@@ -156,6 +164,9 @@ export default function App() {
                 onSelectMinAwayMinutes={state.setMinAwayMinutes}
                 onUpdateDailyTimeReset={state.updateDailyTimeReset}
                 onSelectThemeMode={state.setThemeMode}
+                showTutorial={showTutorial}
+                onOpenTutorial={() => setShowTutorial(true)}
+                onCloseTutorial={() => setShowTutorial(false)}
               />
             </div>
 
@@ -183,6 +194,7 @@ export default function App() {
                 onSimulateDailyReset={state.simulateDailyResetReached}
                 onUpdatePermissions={state.setPermissions}
                 onResetDemoData={state.resetDemoData}
+                onOpenTutorial={handleOpenTutorialFromBench}
               />
             </div>
           </div>

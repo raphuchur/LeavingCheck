@@ -56,7 +56,9 @@ data class LeavingCheckUiState(
     val allItems: List<CheckItem> = emptyList(),
     val settings: AppSettingsState = AppSettingsState(),
     val pendingNewNfcItem: CheckItem? = null,
-    val nfcWriteStatus: NfcWriteStatus = NfcWriteStatus.Idle
+    val nfcWriteStatus: NfcWriteStatus = NfcWriteStatus.Idle,
+    val isLoaded: Boolean = false,
+    val showTutorialReplay: Boolean = false
 ) {
     val activeHome: HomeProfile
         get() = homes.firstOrNull { it.id == settings.activeHomeId } ?: homes.first()
@@ -70,6 +72,8 @@ data class LeavingCheckUiState(
     val allChecked: Boolean get() = totalCount > 0 && remainingCount == 0
     val isNfcWriteModeActive: Boolean
         get() = nfcWriteStatus is NfcWriteStatus.ReadyToWrite || nfcWriteStatus is NfcWriteStatus.Writing
+    val shouldShowTutorial: Boolean
+        get() = (isLoaded && !settings.hasCompletedOnboarding) || showTutorialReplay
 }
 
 class LeavingCheckViewModel(
@@ -78,6 +82,7 @@ class LeavingCheckViewModel(
 
     private val pendingNewNfcItem = MutableStateFlow<CheckItem?>(null)
     private val nfcWriteStatus = MutableStateFlow<NfcWriteStatus>(NfcWriteStatus.Idle)
+    private val showTutorialReplay = MutableStateFlow(false)
 
     private val _snackbarMessages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val snackbarMessages: SharedFlow<String> = _snackbarMessages.asSharedFlow()
@@ -85,14 +90,17 @@ class LeavingCheckViewModel(
     val uiState: StateFlow<LeavingCheckUiState> = combine(
         repository.dataFlow,
         pendingNewNfcItem,
-        nfcWriteStatus
-    ) { persisted, pendingNfc, writeStatus ->
+        nfcWriteStatus,
+        showTutorialReplay
+    ) { persisted, pendingNfc, writeStatus, tutorialReplay ->
         LeavingCheckUiState(
             homes = persisted.homes,
             allItems = persisted.items,
             settings = persisted.settings,
             pendingNewNfcItem = pendingNfc,
-            nfcWriteStatus = writeStatus
+            nfcWriteStatus = writeStatus,
+            isLoaded = true,
+            showTutorialReplay = tutorialReplay
         )
     }.stateIn(
         scope = viewModelScope,
@@ -327,6 +335,15 @@ class LeavingCheckViewModel(
 
     fun onSelectThemeMode(mode: AppThemeMode) {
         viewModelScope.launch { repository.setThemeMode(mode) }
+    }
+
+    fun onOpenTutorial() {
+        showTutorialReplay.value = true
+    }
+
+    fun onCompleteOnboarding() {
+        showTutorialReplay.value = false
+        viewModelScope.launch { repository.markOnboardingCompleted() }
     }
 
     fun onWifiEvaluation(outcome: WifiEvaluationOutcome) {

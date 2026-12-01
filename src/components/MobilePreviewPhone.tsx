@@ -7,6 +7,7 @@ import {
   Edit3,
   ExternalLink,
   Home,
+  LayoutGrid,
   Link2Off,
   ListChecks,
   LocateFixed,
@@ -31,6 +32,39 @@ import { formatLastChecked } from '../utils/timeFormat';
 
 const GITHUB_URL = 'https://github.com/raphuchur/LeavingCheck';
 const MIN_AWAY_PRESETS = [0, 5, 10, 15, 30, 60];
+
+const TUTORIAL_STEPS = [
+  {
+    title: 'Alles geprüft vor dem Gehen',
+    description:
+      'Tippe Prüfpunkte wie Herd, Fenster oder Schlüssel einfach ab. Die Status-Karte oben wird grün, sobald alles erledigt ist – und merkt sich jederzeit den letzten Prüfzeitpunkt.',
+    icon: CheckCircle2,
+  },
+  {
+    title: 'NFC-Sticker für Direktstart',
+    description:
+      'Klebe NFC-Sticker (NTAG213/215/216) an Herd, Balkon- oder Haustür und beschreibe sie im Tab „NFC-Tags“. Danach öffnet dein entsperrtes Handy selbst bei geschlossener App direkt LeavingCheck und hakt sofort ab.',
+    icon: Nfc,
+  },
+  {
+    title: 'Mehrere Zuhause & gemeinsame Tags',
+    description:
+      'Lege mehrere Wohnungen an (z. B. Mein Zuhause & Bei Freundin) und wechsle oben in der Leiste oder automatisch per WLAN und NFC. Beschriebene Tags enthalten Namen und Zuhause offline – perfekt für zwei Handys ohne Account.',
+    icon: Home,
+  },
+  {
+    title: 'Automatischer Reset beim Heimkommen',
+    description:
+      'Hinterlege deine Heim-WLANs in den Einstellungen. Haken werden erst zurückgesetzt, wenn du nach der Karenzzeit (Standard 10 Min.) wieder heimkommst – niemals unterwegs und nicht beim kurzen Müllrausbringen.',
+    icon: Wifi,
+  },
+  {
+    title: 'Homescreen-Widget immer im Blick',
+    description:
+      'Halte deinen Android-Startbildschirm gedrückt → Widgets → LeavingCheck (2×1 bis 4×2). So siehst du schon vor der Tür, ob noch etwas offen ist, und öffnest die App mit einem Tipp.',
+    icon: LayoutGrid,
+  },
+] as const;
 
 interface MobilePreviewPhoneProps {
   homes: HomeProfile[];
@@ -64,6 +98,9 @@ interface MobilePreviewPhoneProps {
   onSelectMinAwayMinutes: (minutes: number) => void;
   onUpdateDailyTimeReset: (enabled: boolean, timeHHmm?: string) => void;
   onSelectThemeMode: (mode: AppThemeMode) => void;
+  showTutorial: boolean;
+  onOpenTutorial: () => void;
+  onCloseTutorial: () => void;
 }
 
 export function MobilePreviewPhone({
@@ -98,8 +135,12 @@ export function MobilePreviewPhone({
   onSelectMinAwayMinutes,
   onUpdateDailyTimeReset,
   onSelectThemeMode,
+  showTutorial,
+  onOpenTutorial,
+  onCloseTutorial,
 }: MobilePreviewPhoneProps) {
   const [phoneTab, setPhoneTab] = useState<'checklist' | 'nfc'>('checklist');
+  const [tutorialStepIndex, setTutorialStepIndex] = useState(0);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [showAddDialog, setShowAddDialog] = useState(false);
   const [addDialogMode, setAddDialogMode] = useState<'checklist' | 'nfc'>('checklist');
@@ -149,6 +190,18 @@ export function MobilePreviewPhone({
       setWifiHint(null);
     }
   }, [showSettingsSheet, activeHome.id]);
+
+  useEffect(() => {
+    if (!showTutorial) return;
+    setTutorialStepIndex(0);
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        onCloseTutorial();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [showTutorial, onCloseTutorial]);
 
   const totalCount = items.length;
   const checkedCount = items.filter((i) => i.isChecked).length;
@@ -1096,8 +1149,8 @@ export function MobilePreviewPhone({
                 </div>
               </div>
 
-              {/* 5. Short In-App Guide */}
-              <div className="space-y-1.5 pt-4">
+              {/* 5. Short In-App Guide & Tutorial Replay */}
+              <div className="space-y-2.5 pt-4">
                 <div className="flex items-center gap-1.5 text-sm font-medium text-slate-900 dark:text-slate-100">
                   <BookOpen className="h-4 w-4 text-slate-500" aria-hidden="true" />
                   <span>Kurzanleitung</span>
@@ -1116,6 +1169,17 @@ export function MobilePreviewPhone({
                     letzten Prüfzeitpunkt.
                   </li>
                 </ul>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowSettingsSheet(false);
+                    onOpenTutorial();
+                  }}
+                  className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-800 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800"
+                >
+                  <BookOpen className="h-3.5 w-3.5 text-blue-700 dark:text-blue-400" />
+                  <span>Tutorial erneut anzeigen (5 Schritte)</span>
+                </button>
               </div>
 
               {/* 6. GitHub Link */}
@@ -1134,6 +1198,106 @@ export function MobilePreviewPhone({
           </div>
         </div>
       )}
+
+      {/* Modal: Compact 5-Step Onboarding Tutorial (only triggered via button in Web preview; auto-opens on first launch in Android app) */}
+      {showTutorial && (() => {
+        const currentStep = TUTORIAL_STEPS[tutorialStepIndex];
+        const StepIcon = currentStep.icon;
+        const isFirstStep = tutorialStepIndex === 0;
+        const isLastStep = tutorialStepIndex === TUTORIAL_STEPS.length - 1;
+
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="tutorial-modal-title"
+            onClick={onCloseTutorial}
+            className="absolute inset-0 z-40 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-sm rounded-[28px] border border-slate-200 bg-white px-6 py-5 shadow-2xl dark:border-slate-700 dark:bg-slate-900"
+            >
+              {/* Header: Step counter + always-available Skip */}
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-slate-500 tabular-nums dark:text-slate-400">
+                  Schritt {tutorialStepIndex + 1} von {TUTORIAL_STEPS.length}
+                </span>
+                <button
+                  type="button"
+                  onClick={onCloseTutorial}
+                  className="min-h-[36px] rounded-lg px-2.5 py-1 text-xs font-medium text-blue-700 transition-colors hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-950/50"
+                >
+                  Überspringen
+                </button>
+              </div>
+
+              {/* Icon badge + Title + Short description */}
+              <div className="mt-4 space-y-3">
+                <div className="flex h-14 w-14 items-center justify-center rounded-full bg-blue-50 text-blue-700 dark:bg-blue-950/70 dark:text-blue-300">
+                  <StepIcon className="h-7 w-7" aria-hidden="true" />
+                </div>
+
+                <h3
+                  id="tutorial-modal-title"
+                  className="text-lg font-semibold leading-snug text-slate-900 dark:text-slate-50"
+                >
+                  {currentStep.title}
+                </h3>
+
+                <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                  {currentStep.description}
+                </p>
+              </div>
+
+              {/* 5-segment progress indicator */}
+              <div className="mt-6 flex items-center gap-1.5" aria-hidden="true">
+                {TUTORIAL_STEPS.map((step, index) => (
+                  <div
+                    key={step.title}
+                    className={`h-1 flex-1 rounded-full transition-colors duration-200 ${
+                      index <= tutorialStepIndex
+                        ? 'bg-blue-700 dark:bg-blue-500'
+                        : 'bg-slate-200 dark:bg-slate-700'
+                    }`}
+                  />
+                ))}
+              </div>
+
+              {/* Action row: Zurück + Weiter / Los geht’s */}
+              <div className="mt-5 flex items-center justify-between gap-2">
+                {!isFirstStep ? (
+                  <button
+                    type="button"
+                    onClick={() => setTutorialStepIndex((prev) => Math.max(0, prev - 1))}
+                    className="min-h-[40px] rounded-xl px-3.5 py-2 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+                  >
+                    Zurück
+                  </button>
+                ) : (
+                  <span />
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isLastStep) {
+                      onCloseTutorial();
+                    } else {
+                      setTutorialStepIndex((prev) =>
+                        Math.min(TUTORIAL_STEPS.length - 1, prev + 1)
+                      );
+                    }
+                  }}
+                  className="min-h-[40px] rounded-full bg-blue-700 px-5 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
+                >
+                  {isLastStep ? 'Los geht’s' : 'Weiter'}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

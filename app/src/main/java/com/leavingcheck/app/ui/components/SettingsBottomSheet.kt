@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -80,6 +81,7 @@ fun SettingsBottomSheet(
     onSelectMinAwayMinutes: (Int) -> Unit,
     onUpdateDailyTimeReset: (Boolean, String?) -> Unit,
     onSelectThemeMode: (AppThemeMode) -> Unit,
+    onRestartTutorial: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -554,6 +556,14 @@ fun SettingsBottomSheet(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+
+                OutlinedButton(
+                    onClick = onRestartTutorial,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = null)
+                    Text("  Tutorial erneut anzeigen (5 Schritte)")
+                }
             }
 
             // 6. GitHub-Link & Version

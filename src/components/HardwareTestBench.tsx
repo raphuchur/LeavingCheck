@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   AlarmClock,
+  BookOpen,
   Clock,
   Footprints,
   Home,
@@ -51,6 +52,7 @@ interface HardwareTestBenchProps {
   onSimulateDailyReset: () => void;
   onUpdatePermissions: (next: WifiPermissionState) => void;
   onResetDemoData: () => void;
+  onOpenTutorial: () => void;
 }
 
 export function HardwareTestBench({
@@ -75,6 +77,7 @@ export function HardwareTestBench({
   onSimulateDailyReset,
   onUpdatePermissions,
   onResetDemoData,
+  onOpenTutorial,
 }: HardwareTestBenchProps) {
   const [customUid, setCustomUid] = useState('');
 
@@ -409,7 +412,7 @@ export function HardwareTestBench({
 
       {/* Section 3: Recent Real User Actions Log */}
       <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <ShieldCheck className="h-4 w-4 text-slate-500" aria-hidden="true" />
             <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-50">
@@ -417,14 +420,25 @@ export function HardwareTestBench({
             </h2>
           </div>
 
-          <button
-            type="button"
-            onClick={onResetDemoData}
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            <span>Beispieldaten zurücksetzen</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onOpenTutorial}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-medium text-blue-800 transition-colors hover:bg-blue-100 dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-200 dark:hover:bg-blue-950"
+            >
+              <BookOpen className="h-3.5 w-3.5" />
+              <span>Tutorial testen (5 Schritte)</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onResetDemoData}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span>Beispieldaten zurücksetzen</span>
+            </button>
+          </div>
         </div>
 
         {activityLog.length === 0 ? (

@@ -92,6 +92,7 @@ class LeavingCheckRepository(private val context: Context) {
         val LAST_DAILY_RESET_DATE = stringPreferencesKey("last_daily_reset_date")
         val LAST_AUTO_RESET_TS = longPreferencesKey("last_auto_reset_timestamp")
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val HAS_COMPLETED_ONBOARDING = booleanPreferencesKey("has_completed_onboarding")
     }
 
     val dataFlow: Flow<LeavingCheckPersistedData> = context.leavingCheckDataStore.data.map { prefs ->
@@ -112,7 +113,8 @@ class LeavingCheckRepository(private val context: Context) {
             dailyResetTime = prefs[Keys.DAILY_RESET_TIME] ?: "04:00",
             lastDailyResetDate = prefs[Keys.LAST_DAILY_RESET_DATE],
             lastAutoResetTimestamp = prefs[Keys.LAST_AUTO_RESET_TS],
-            themeMode = themeMode
+            themeMode = themeMode,
+            hasCompletedOnboarding = prefs[Keys.HAS_COMPLETED_ONBOARDING] ?: false
         )
 
         LeavingCheckPersistedData(
@@ -546,6 +548,12 @@ class LeavingCheckRepository(private val context: Context) {
     suspend fun setThemeMode(mode: AppThemeMode) {
         context.leavingCheckDataStore.edit { prefs ->
             prefs[Keys.THEME_MODE] = mode.name
+        }
+    }
+
+    suspend fun markOnboardingCompleted() {
+        context.leavingCheckDataStore.edit { prefs ->
+            prefs[Keys.HAS_COMPLETED_ONBOARDING] = true
         }
     }
 

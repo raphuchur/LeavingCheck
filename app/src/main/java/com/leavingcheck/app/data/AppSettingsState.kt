@@ -18,5 +18,6 @@ data class AppSettingsState(
     val dailyResetTime: String = "04:00",
     val lastDailyResetDate: String? = null,
     val lastAutoResetTimestamp: Long? = null,
-    val themeMode: AppThemeMode = AppThemeMode.SYSTEM
+    val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    val hasCompletedOnboarding: Boolean = false
 )
