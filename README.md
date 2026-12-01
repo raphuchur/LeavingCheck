@@ -1,0 +1,112 @@
+# LeavingCheck (Android App)
+
+**Repository:** [github.com/raphuchur/LeaveCheck](https://github.com/raphuchur/LeaveCheck)
+
+**LeavingCheck** ist eine schlanke, vollständig offline arbeitende Android-Checklisten-App in **Kotlin**, **Jetpack Compose** und **Material 3**. Sie hilft dir beim Verlassen der Wohnung sicherzugehen, dass Herd, Fenster, Licht oder Wohnungstür erledigt sind – per Fingertipp oder durch kurzes Dranhalten an einen **NFC-Sticker**.
+
+---
+
+## Inhaltsverzeichnis
+
+1. [Funktionen im Überblick](#funktionen-im-überblick)
+2. [APK herunterladen & installieren](#apk-herunterladen--installieren)
+3. [Android Homescreen-Widget einrichten](#android-homescreen-widget-einrichten)
+4. [Erste Schritte & NFC-Sticker nutzen](#erste-schritte--nfc-sticker-nutzen)
+5. [Einstellungen & automatischer Reset](#einstellungen--automatischer-reset)
+6. [Automatische Versionierung & APK-Build](#automatische-versionierung--apk-build)
+7. [Häufige Fragen & Fehlerbehebung](#häufige-fragen--fehlerbehebung)
+
+---
+
+## Funktionen im Überblick
+
+- **Klare Status-Karte oben:** Zeigt sofort in Amber (`Noch X von Y Punkten offen`) oder Grün (`Alles geprüft – bereit zum Gehen`), ob du startklar bist.
+- **Android Homescreen-Widget (2×1 bis 4×2):** Zeigt direkt auf dem Startbildschirm, ob alles abgehakt wurde und wann zuletzt geprüft wurde (`Heute, 08:15 Uhr`). In größerer Ansicht (4×2) erscheinen zusätzlich die ersten noch offenen Punkte. Ein Tipp öffnet direkt die App zum Abhaken.
+- **NFC Tap = Check & Auto-Create:**
+  - **Bekannter Sticker:** Ein kurzer Tap hakt den zugehörigen Punkt sofort ab, speichert den Zeitstempel, gibt kurzes Vibrationsfeedback und zeigt eine Bestätigung.
+  - **Neuer, unbekannter Sticker:** Legt den Prüfpunkt sofort automatisch an (bereits abgehakt) und öffnet ein fokussiertes Eingabefeld zur Benennung (z. B. *„Wohnungstür“*). Bei Abbruch bleibt der Eintrag unter `NFC-Check #1` gespeichert.
+- **Smarter Heim-WLAN-Rückkehr-Reset mit Karenzzeit (Standard: 10 Min.):**
+  - Ein WLAN-Reset erfolgt **ausschließlich beim Zurückkehren ins Heim-WLAN** – niemals unterwegs.
+  - Die frei wählbare **Mindest-Abwesenheitszeit** (Standard 10 Minuten) verhindert, dass kurzes Müllrausbringen oder WLAN-Flackern im Treppenhaus deine Haken ungewollt zurücksetzt.
+- **Täglicher Reset zur festen Uhrzeit:** Optionaler unabhängiger Reset einmal pro Tag ab einer frei wählbaren Uhrzeit (z. B. `04:00 Uhr`).
+- **Verlauf bleibt erhalten:** Beim automatischen oder manuellen Reset werden nur die Haken (`isChecked = false`) zurückgesetzt – der letzte Prüfzeitpunkt bleibt als Historie sichtbar.
+- **Design-Wahl:** Systemstandard, Heller Modus oder Dunkler Modus direkt in den Einstellungen.
+- **100 % lokal & datensparsam:** Alle Daten liegen ausschließlich lokal in Android DataStore; es werden keine Daten an Server übertragen.
+
+---
+
+## APK herunterladen & installieren
+
+### Weg 1: Fertige APK über GitHub Actions (ohne Android Studio)
+
+1. Öffne [github.com/raphuchur/LeaveCheck](https://github.com/raphuchur/LeaveCheck) und wechsle in den Reiter **Actions**.
+2. Wähle den neuesten erfolgreichen Lauf von **Build LeavingCheck APK**.
+3. Scrolle nach unten zu **Artifacts** und lade das Paket `leavingCheck_<Version>` herunter.
+4. Entpacke die Datei und übertrage `leavingCheck_<Version>.apk` (z. B. `leavingCheck_1.0.5.apk`) auf dein Android-Smartphone.
+5. Tippe die APK-Datei auf dem Smartphone an und erlaube bei Bedarf *„Aus dieser Quelle installieren“*.
+
+### Weg 2: Lokal in Android Studio / Terminal bauen
+
+1. Dieses Repository klonen und direkt in **Android Studio (Ladybug oder neuer)** öffnen und den Gradle Sync abwarten.
+2. Über **Build → Build Bundle(s) / APK(s) → Build APK(s)** oder im Terminal über `gradle assembleDebug` bauen.
+3. Die fertig benannte APK liegt anschließend unter:
+   `app/build/outputs/apk/debug/leavingCheck_<Version>.apk`
+
+---
+
+## Android Homescreen-Widget einrichten
+
+1. Halte auf deinem Android-Homescreen eine freie Stelle gedrückt und wähle **Widgets**.
+2. Suche nach **LeavingCheck** und ziehe das Widget auf deinen Homescreen.
+3. Ziehe die Ränder des Widgets nach Wunsch auf deine bevorzugte Größe:
+   - **Kompakt (2×1):** Status-Icon, *„Alles geprüft“* bzw. *„X von Y offen“* und Zeitstempel des zuletzt abgehakten Punkts (z. B. `Heute, 08:15 Uhr`).
+   - **Mittel (4×2):** Zeigt zusätzlich eine kompakte Vorschau der ersten noch offenen Prüfpunkte.
+4. Tippe jederzeit auf das Widget, um **LeavingCheck** direkt zum Abhaken zu öffnen. Das Widget aktualisiert sich automatisch nach jedem Check, NFC-Scan und Reset.
+
+---
+
+## Erste Schritte & NFC-Sticker nutzen
+
+1. **Prüfpunkte pflegen:** Tippe auf das **+** unten rechts, um manuell einen Punkt anzulegen. Über das **⋮**-Menü an jedem Eintrag kannst du Punkte umbenennen, löschen oder eine NFC-Verknüpfung entfernen.
+2. **NFC-Sticker verknüpfen (ohne extra Schreib-App):**
+   - Du brauchst keine Daten auf den Sticker zu schreiben – LeavingCheck liest direkt die eindeutige Hardware-UID des NFC-Chips (`NfcA`, `Ndef`, `MifareUltralight` usw.).
+   - Halte einen neuen Sticker einfach an die Rückseite deines Smartphones (NFC muss in den Android-Schnelleinstellungen aktiv sein).
+   - Die App öffnet sich automatisch (oder reagiert im Vordergrund), hakt den neuen Punkt ab und fragt nach dem Namen.
+3. **Im Alltag abhaken:** Beim Verlassen der Wohnung hältst du dein Handy kurz an die beklebten Stellen (z. B. Herd, Balkontür, Haustür) oder tippst die verbleibenden Punkte manuell an, bis die Status-Karte grün wird.
+
+---
+
+## Einstellungen & automatischer Reset
+
+Tippe oben rechts auf das **Zahnrad-Symbol (Einstellungen)**, um alle Automatik- und Design-Optionen zu konfigurieren:
+
+| Einstellung | Funktion & Erklärung |
+| :--- | :--- |
+| **Reset bei Rückkehr ins Heim-WLAN** | Setzt alle Haken automatisch zurück, sobald du nach einer Abwesenheit wieder mit deinem gespeicherten Heim-WLAN verbunden bist. Kein Dauer-Reset zu Hause und kein Reset unterwegs. |
+| **Mindest-Abwesenheitszeit (Karenzzeit)** | Legt fest, wie lange du mindestens außerhalb des Heim-WLANs gewesen sein musst (Standard: **10 Minuten**, wählbar `0 / 5 / 10 / 15 / 30 / 60 Min.`), bevor bei Rückkehr zurückgesetzt wird. Verhindert unnötige Resets beim kurzen Müllrausbringen. |
+| **Heim-WLAN-Name (SSID)** | Hinterlege dein Heim-WLAN manuell oder tippe auf *„Aktuelles WLAN“*. |
+| **Täglicher Reset zur festen Uhrzeit** | Setzt alle Haken einmal pro Tag ab der gewählten Uhrzeit (z. B. `04:00 Uhr`) automatisch zurück – völlig unabhängig vom WLAN. |
+| **Erscheinungsbild (Dark Mode)** | Wähle zwischen **System**, **Hell** und **Dunkel**. |
+| **Kurzanleitung & GitHub-Link** | Kompakte Hilfe direkt in der App sowie Direktlink zu [github.com/raphuchur/LeaveCheck](https://github.com/raphuchur/LeaveCheck). |
+
+### Warum verlangt Android die Standortfreigabe für das Heim-WLAN?
+
+Ab Android 10 stuft Google den Namen eines verbundenen WLANs (SSID) als standortbezogene Information ein. Ohne **Genauer Standort** (und für den Hintergrund-Check via WorkManager **Standort immer zulassen**) liefert Android der App lediglich `<unknown ssid>`. LeavingCheck verarbeitet oder speichert keinerlei GPS-Koordinaten, sondern vergleicht lokal ausschließlich den WLAN-Namen.
+
+---
+
+## Automatische Versionierung & APK-Build
+
+- **Dateiname:** Jede erzeugte APK heißt automatisch `leavingCheck_<Version>.apk`.
+- **Automatische Version in GitHub Actions:**
+  - Bei jedem Push auf `main`/`master` erhöht sich die Version automatisch auf `1.0.<GITHUB_RUN_NUMBER>` (z. B. `leavingCheck_1.0.4.apk`).
+  - Beim Pushen eines Git-Tags wie `v1.2.0` übernimmt der Workflow automatisch den Tag-Namen → `leavingCheck_1.2.0.apk`.
+- **Automatische Version lokal:** Ohne übergebene Parameter ermittelt `app/build.gradle.kts` die Commit-Anzahl über `git rev-list --count HEAD` und erzeugt daraus automatisch `versionCode` und `versionName = "1.0.<Commits>"`.
+
+---
+
+## Häufige Fragen & Fehlerbehebung
+
+- **NFC-Sticker wird nicht erkannt:** Prüfe, ob NFC in den Android-Systemeinstellungen aktiviert ist und der Bildschirm entsperrt ist (Android blockiert NFC-Scans bei gesperrtem Bildschirm aus Sicherheitsgründen).
+- **Aktuelles WLAN wird nicht ausgelesen:** Stelle sicher, dass sowohl die App-Berechtigung *Genauer Standort* als auch der allgemeine Android-**Standort-Schalter (GPS)** in den Schnelleinstellungen aktiviert sind.
+- **Hintergrund-Reset verzögert sich:** Android führt periodische `WorkManager`-Aufgaben frühestens im 15-Minuten-Takt aus. Falls dein Hersteller aggressive Akku-Sparfunktionen nutzt (z. B. Xiaomi/Samsung), stelle LeavingCheck unter *App-Info → Akku* auf **Uneingeschränkt**.

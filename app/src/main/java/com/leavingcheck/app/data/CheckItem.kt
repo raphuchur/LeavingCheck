@@ -1,0 +1,13 @@
+package com.leavingcheck.app.data
+
+import kotlinx.serialization.Serializable
+import java.util.UUID
+
+@Serializable
+data class CheckItem(
+    val id: String = UUID.randomUUID().toString(),
+    val title: String,
+    val nfcTagUid: String? = null,
+    val isChecked: Boolean = false,
+    val lastCheckedTimestamp: Long? = null
+)

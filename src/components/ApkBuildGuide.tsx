@@ -65,11 +65,15 @@ export function ApkBuildGuide({ onDownloadZip, isExporting }: ApkBuildGuideProps
           <div className="flex items-center gap-3">
             <Cloud className="h-5 w-5 text-blue-700 dark:text-blue-400" aria-hidden="true" />
             <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-50">
-              01. APK per GitHub Actions bauen (ohne Android Studio)
+              01. Direkt aus AI Studio auf GitHub pushen (Hybrid-Repo)
             </h2>
           </div>
           <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
-            Ideal für dein Repository{' '}
+            Alle echten Android-Dateien (<code className="font-mono text-xs">app/</code>,{' '}
+            <code className="font-mono text-xs">gradle/</code>,{' '}
+            <code className="font-mono text-xs">README.md</code> und{' '}
+            <code className="font-mono text-xs">.github/workflows/build-apk.yml</code>) liegen direkt
+            im Projekt-Root von{' '}
             <a
               href={GITHUB_URL}
               target="_blank"
@@ -78,7 +82,7 @@ export function ApkBuildGuide({ onDownloadZip, isExporting }: ApkBuildGuideProps
             >
               raphuchur/LeaveCheck
             </a>
-            . Der Workflow zählt automatisch die Version hoch und lädt die fertige APK hoch.
+            .
           </p>
 
           <ol className="mt-5 space-y-3.5 text-sm text-slate-700 dark:text-slate-300">
@@ -87,9 +91,8 @@ export function ApkBuildGuide({ onDownloadZip, isExporting }: ApkBuildGuideProps
                 1.
               </span>
               <span>
-                Lade oben <strong>LeavingCheck-Android-Project.zip</strong> herunter und entpacke
-                den Inhalt in dein GitHub-Repository{' '}
-                <code className="font-mono text-xs">raphuchur/LeaveCheck</code>.
+                Pushe dieses Projekt direkt über <strong>GitHub Sync / Push</strong> aus AI Studio
+                (alternativ kannst du weiterhin das reine Android-ZIP oben herunterladen).
               </span>
             </li>
             <li className="flex gap-3">
@@ -97,8 +100,9 @@ export function ApkBuildGuide({ onDownloadZip, isExporting }: ApkBuildGuideProps
                 2.
               </span>
               <span>
-                Nach dem Push startet im Reiter <strong>Actions</strong> automatisch{' '}
-                <strong>Build LeavingCheck APK</strong> und berechnet die Version (
+                Auf GitHub erscheint sofort die ausführliche <strong>README.md</strong> und im
+                Reiter <strong>Actions</strong> startet automatisch{' '}
+                <strong>Build LeavingCheck APK</strong> (Version{' '}
                 <code className="font-mono text-xs">1.0.&lt;Run-Nummer&gt;</code> oder Git-Tag{' '}
                 <code className="font-mono text-xs">v*</code>).
               </span>
@@ -108,13 +112,20 @@ export function ApkBuildGuide({ onDownloadZip, isExporting }: ApkBuildGuideProps
                 3.
               </span>
               <span>
-                Unter <strong>Artifacts</strong> lädst du nach ~2 Minuten das Paket{' '}
-                <code className="font-mono text-xs">leavingCheck_1.0.x</code> mit der Datei{' '}
+                Unter <strong>Artifacts</strong> lädst du nach ~2 Minuten{' '}
                 <code className="font-mono text-xs">leavingCheck_1.0.x.apk</code> herunter und
                 installierst sie direkt auf deinem Android-Smartphone.
               </span>
             </li>
           </ol>
+
+          <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs leading-relaxed text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
+            <strong>Hinweis zu GitHub-Berechtigungen:</strong> Falls GitHub beim ersten Direkt-Push
+            die Workflow-Datei ablehnt (fehlendes <code className="font-mono">workflow</code>-Recht
+            der AI-Studio-Verknüpfung), lege{' '}
+            <code className="font-mono">.github/workflows/build-apk.yml</code> einmalig direkt im
+            GitHub-Browser an – danach löst jeder künftige AI-Studio-Push die Action automatisch aus.
+          </p>
         </article>
 
         <article className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">

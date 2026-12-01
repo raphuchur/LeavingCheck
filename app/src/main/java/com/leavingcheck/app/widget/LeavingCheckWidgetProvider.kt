@@ -1,0 +1,189 @@
+package com.leavingcheck.app.widget
+
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProvider
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.os.Bundle
+import android.view.View
+import android.widget.RemoteViews
+import com.leavingcheck.app.LeavingCheckApplication
+import com.leavingcheck.app.MainActivity
+import com.leavingcheck.app.R
+import com.leavingcheck.app.data.CheckItem
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+
+class LeavingCheckWidgetProvider : AppWidgetProvider() {
+
+    override fun onUpdate(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetIds: IntArray
+    ) {
+        val pendingResult = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                val items = loadItems(context)
+                appWidgetIds.forEach { widgetId ->
+                    val options = appWidgetManager.getAppWidgetOptions(widgetId)
+                    val views = buildRemoteViews(context, items, options)
+                    appWidgetManager.updateAppWidget(widgetId, views)
+                }
+            } finally {
+                pendingResult.finish()
+            }
+        }
+    }
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle
+    ) {
+        val pendingResult = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                val items = loadItems(context)
+                val views = buildRemoteViews(context, items, newOptions)
+                appWidgetManager.updateAppWidget(appWidgetId, views)
+            } finally {
+                pendingResult.finish()
+            }
+        }
+    }
+
+    private suspend fun loadItems(context: Context): List<CheckItem> {
+        val app = context.applicationContext as? LeavingCheckApplication ?: return emptyList()
+        return runCatching { app.repository.dataFlow.first().items }
+            .getOrDefault(emptyList())
+    }
+
+    private fun buildRemoteViews(
+        context: Context,
+        items: List<CheckItem>,
+        options: Bundle
+    ): RemoteViews {
+        val views = RemoteViews(context.packageName, R.layout.widget_leaving_check)
+
+        val total = items.size
+        val checked = items.count { it.isChecked }
+        val openItems = items.filterNot { it.isChecked }
+        val allChecked = total > 0 && openItems.isEmpty()
+
+        val lastCheckedTs = items.mapNotNull { it.lastCheckedTimestamp }.maxOrNull()
+        val formattedTime = formatWidgetTimestamp(lastCheckedTs)
+
+        val minHeightDp = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 40)
+        val minWidthDp = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 110)
+        val isExpanded = minHeightDp >= 95 || (minWidthDp >= 220 && minHeightDp >= 80)
+
+        when {
+            total == 0 -> {
+                views.setInt(R.id.widget_root, "setBackgroundResource", R.drawable.widget_bg_empty)
+                views.setImageViewResource(R.id.widget_icon, R.drawable.ic_widget_pending)
+                views.setTextViewText(R.id.widget_title, "Keine Punkte")
+                views.setTextColor(R.id.widget_title, Color.parseColor("#0F172A"))
+                views.setTextViewText(R.id.widget_timestamp, "Tippen zum Anlegen")
+                views.setTextColor(R.id.widget_timestamp, Color.parseColor("#475569"))
+            }
+
+            allChecked -> {
+                views.setInt(R.id.widget_root, "setBackgroundResource", R.drawable.widget_bg_ready)
+                views.setImageViewResource(R.id.widget_icon, R.drawable.ic_widget_ready)
+                views.setTextViewText(R.id.widget_title, "Alles geprüft")
+                views.setTextColor(R.id.widget_title, Color.parseColor("#14532D"))
+                views.setTextViewText(R.id.widget_timestamp, "Zuletzt: $formattedTime")
+                views.setTextColor(R.id.widget_timestamp, Color.parseColor("#166534"))
+            }
+
+            else -> {
+                views.setInt(R.id.widget_root, "setBackgroundResource", R.drawable.widget_bg_pending)
+                views.setImageViewResource(R.id.widget_icon, R.drawable.ic_widget_pending)
+                views.setTextViewText(R.id.widget_title, "${openItems.size} von $total offen")
+                views.setTextColor(R.id.widget_title, Color.parseColor("#78350F"))
+                views.setTextViewText(R.id.widget_timestamp, "Zuletzt: $formattedTime")
+                views.setTextColor(R.id.widget_timestamp, Color.parseColor("#92400E"))
+            }
+        }
+
+        if (isExpanded) {
+            views.setViewVisibility(R.id.widget_expanded_container, View.VISIBLE)
+            val detailText = when {
+                total == 0 -> "Lege Prüfpunkte an oder scanne einen NFC-Sticker."
+                allChecked -> "Alle $total Punkte bestätigt – bereit zum Gehen."
+                else -> openItems.take(3).joinToString(separator = "\n") { "• ${it.title}" } +
+                    if (openItems.size > 3) "\n+ ${openItems.size - 3} weitere" else ""
+            }
+            views.setTextViewText(R.id.widget_details, detailText)
+            views.setTextViewText(
+                R.id.widget_footer_hint,
+                if (allChecked) "$checked/$total erledigt · App öffnen" else "Tippen zum Abhaken"
+            )
+        } else {
+            views.setViewVisibility(R.id.widget_expanded_container, View.GONE)
+        }
+
+        val launchIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            0,
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        views.setOnClickPendingIntent(R.id.widget_root, pendingIntent)
+
+        return views
+    }
+
+    private fun formatWidgetTimestamp(timestamp: Long?): String {
+        if (timestamp == null) return "Noch nie geprüft"
+        val now = System.currentTimeMillis()
+        val targetCal = Calendar.getInstance().apply { timeInMillis = timestamp }
+        val todayCal = Calendar.getInstance().apply { timeInMillis = now }
+        val timeStr = SimpleDateFormat("HH:mm", Locale.GERMANY).format(Date(timestamp))
+
+        val isToday = targetCal.get(Calendar.YEAR) == todayCal.get(Calendar.YEAR) &&
+            targetCal.get(Calendar.DAY_OF_YEAR) == todayCal.get(Calendar.DAY_OF_YEAR)
+        if (isToday) return "Heute, $timeStr Uhr"
+
+        val yesterdayCal = Calendar.getInstance().apply {
+            timeInMillis = now
+            add(Calendar.DAY_OF_YEAR, -1)
+        }
+        val isYesterday = targetCal.get(Calendar.YEAR) == yesterdayCal.get(Calendar.YEAR) &&
+            targetCal.get(Calendar.DAY_OF_YEAR) == yesterdayCal.get(Calendar.DAY_OF_YEAR)
+        if (isYesterday) return "Gestern, $timeStr Uhr"
+
+        val dateStr = SimpleDateFormat("dd.MM.", Locale.GERMANY).format(Date(timestamp))
+        return "$dateStr, $timeStr Uhr"
+    }
+
+    companion object {
+        fun requestUpdate(context: Context) {
+            val appContext = context.applicationContext
+            val manager = AppWidgetManager.getInstance(appContext)
+            val component = ComponentName(appContext, LeavingCheckWidgetProvider::class.java)
+            val ids = manager.getAppWidgetIds(component)
+            if (ids.isEmpty()) return
+
+            val updateIntent = Intent(appContext, LeavingCheckWidgetProvider::class.java).apply {
+                action = AppWidgetManager.ACTION_APPWIDGET_UPDATE
+                putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
+            }
+            appContext.sendBroadcast(updateIntent)
+        }
+    }
+}
