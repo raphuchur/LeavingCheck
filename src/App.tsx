@@ -1,0 +1,193 @@
+import { useEffect, useRef, useState } from 'react';
+import { Moon, Sun } from 'lucide-react';
+import { AndroidCodeExplorer } from './components/AndroidCodeExplorer';
+import { ApkBuildGuide } from './components/ApkBuildGuide';
+import { HardwareTestBench } from './components/HardwareTestBench';
+import { MobilePreviewPhone } from './components/MobilePreviewPhone';
+import { TopBar } from './components/TopBar';
+import { useLeavingCheckState } from './hooks/useLeavingCheckState';
+import { ActiveWorkspaceTab } from './types/leavingCheck';
+import { downloadAndroidProjectZip } from './utils/exportAndroidZip';
+
+export default function App() {
+  const [activeTab, setActiveTab] = useState<ActiveWorkspaceTab>('preview');
+  const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(() =>
+    typeof window !== 'undefined' && window.matchMedia
+      ? window.matchMedia('(prefers-color-scheme: dark)').matches
+      : false
+  );
+  const [isExporting, setIsExporting] = useState<boolean>(false);
+  const [exportNotice, setExportNotice] = useState<string | null>(null);
+  const [phoneHighlighted, setPhoneHighlighted] = useState<boolean>(false);
+
+  const phoneContainerRef = useRef<HTMLDivElement | null>(null);
+  const state = useLeavingCheckState();
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const handler = (event: MediaQueryListEvent) => setSystemPrefersDark(event.matches);
+    media.addEventListener('change', handler);
+    return () => media.removeEventListener('change', handler);
+  }, []);
+
+  const isDark =
+    state.settings.themeMode === 'dark' ||
+    (state.settings.themeMode === 'system' && systemPrefersDark);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (isDark) {
+      root.classList.add('dark');
+    } else {
+      root.classList.remove('dark');
+    }
+  }, [isDark]);
+
+  const handleWidgetClick = () => {
+    state.notifyWidgetOpenedApp();
+    setPhoneHighlighted(true);
+    phoneContainerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    window.setTimeout(() => setPhoneHighlighted(false), 1200);
+  };
+
+  const handleDownloadZip = async () => {
+    setIsExporting(true);
+    setExportNotice(null);
+    try {
+      await downloadAndroidProjectZip();
+      setExportNotice(
+        'LeavingCheck-Android-Project.zip heruntergeladen – inkl. Homescreen-Widget & leavingCheck_<Version>.apk Build.'
+      );
+      window.setTimeout(() => setExportNotice(null), 5000);
+    } catch {
+      setExportNotice('ZIP-Export fehlgeschlagen. Bitte versuche es erneut.');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-50 text-slate-900 transition-colors dark:bg-slate-950 dark:text-slate-100">
+      <TopBar
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
+        onDownloadZip={handleDownloadZip}
+        isExporting={isExporting}
+      />
+
+      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+        {/* Subtle workspace utility bar */}
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4 dark:border-slate-800">
+          <div className="flex flex-wrap items-center gap-x-2 text-xs text-slate-500 dark:text-slate-400">
+            <span className="font-medium text-slate-700 dark:text-slate-200">
+              Kotlin · Jetpack Compose · Material 3
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>NFC Auto-Check</span>
+            <span aria-hidden="true">·</span>
+            <span>Heim-WLAN-Karenzzeit &amp; Uhrzeit-Reset</span>
+            <span aria-hidden="true">·</span>
+            <span>Homescreen-Widget (2×1–4×2)</span>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => state.setThemeMode(isDark ? 'light' : 'dark')}
+            className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            {isDark ? (
+              <>
+                <Sun className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Heller Modus</span>
+              </>
+            ) : (
+              <>
+                <Moon className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Dunkler Modus</span>
+              </>
+            )}
+          </button>
+        </div>
+
+        {exportNotice && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="mb-6 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-100"
+          >
+            {exportNotice}
+          </div>
+        )}
+
+        {activeTab === 'preview' && (
+          <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-12">
+            {/* Left Column: Realistic Interactive LeavingCheck Material 3 App */}
+            <div ref={phoneContainerRef} className="lg:col-span-5 xl:col-span-4">
+              <MobilePreviewPhone
+                items={state.items}
+                settings={state.settings}
+                simulatedCurrentSsid={state.simulatedCurrentSsid}
+                permissions={state.permissions}
+                onUpdatePermissions={state.setPermissions}
+                pendingNewNfcItem={state.pendingNewNfcItem}
+                snackbarMessage={state.snackbarMessage}
+                isHighlighted={phoneHighlighted}
+                onToggleItem={state.toggleItem}
+                onAddItem={state.addItem}
+                onRenameItem={state.renameItem}
+                onDeleteItem={state.deleteItem}
+                onUnlinkNfcTag={state.unlinkNfcTag}
+                onManualReset={state.manualResetAll}
+                onConfirmNewNfcName={state.confirmNewNfcItemName}
+                onDismissNewNfcDialog={state.dismissNewNfcItemDialog}
+                onSaveHomeWifiSsid={state.saveHomeWifiSsid}
+                onToggleHomeWifiReset={state.toggleHomeWifiReset}
+                onSelectMinAwayMinutes={state.setMinAwayMinutes}
+                onUpdateDailyTimeReset={state.updateDailyTimeReset}
+                onSelectThemeMode={state.setThemeMode}
+              />
+            </div>
+
+            {/* Right Column: Interactive Homescreen Widget & Hardware Test Bench */}
+            <div className="lg:col-span-7 xl:col-span-8">
+              <HardwareTestBench
+                items={state.items}
+                settings={state.settings}
+                simulatedCurrentSsid={state.simulatedCurrentSsid}
+                permissions={state.permissions}
+                activityLog={state.activityLog}
+                webNfcSupported={state.webNfcSupported}
+                webNfcActive={state.webNfcActive}
+                onWidgetClick={handleWidgetClick}
+                onSimulateNfcScan={state.handleNfcScan}
+                onStartWebNfc={state.startWebNfcListener}
+                onSwitchNetwork={state.switchSimulatedNetwork}
+                onTriggerWorkManager={state.triggerWorkManagerCheck}
+                onSimulateShortTrashTrip={state.simulateShortTrashTrip}
+                onSimulateFullTripReturn={state.simulateFullTripReturn}
+                onSimulateDailyReset={state.simulateDailyResetReached}
+                onUpdatePermissions={state.setPermissions}
+                onResetDemoData={state.resetDemoData}
+              />
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'code' && (
+          <AndroidCodeExplorer
+            onDownloadZip={handleDownloadZip}
+            isExporting={isExporting}
+          />
+        )}
+
+        {activeTab === 'apk' && (
+          <ApkBuildGuide
+            onDownloadZip={handleDownloadZip}
+            isExporting={isExporting}
+          />
+        )}
+      </main>
+    </div>
+  );
+}
