@@ -48,7 +48,7 @@ import com.leavingcheck.app.data.AppSettingsState
 import com.leavingcheck.app.data.AppThemeMode
 import com.leavingcheck.app.wifi.WifiSsidReader
 
-private const val GITHUB_REPO_URL = "https://github.com/raphuchur/LeaveCheck"
+private const val GITHUB_REPO_URL = "https://github.com/raphuchur/LeavingCheck"
 private val MIN_AWAY_PRESETS = listOf(0, 5, 10, 15, 30, 60)
 private val DAILY_TIME_PRESETS = listOf("00:00", "03:00", "04:00", "06:00", "23:00")
 
@@ -335,7 +335,7 @@ fun SettingsBottomSheet(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Icon(Icons.Rounded.Code, contentDescription = null)
-                Text("  GitHub: raphuchur/LeaveCheck")
+                Text("  GitHub: raphuchur/LeavingCheck")
             }
 
             Text(

@@ -1,6 +1,6 @@
 # LeavingCheck (Android App)
 
-**Repository:** [github.com/raphuchur/LeaveCheck](https://github.com/raphuchur/LeaveCheck)
+**Repository:** [github.com/raphuchur/LeavingCheck](https://github.com/raphuchur/LeavingCheck) · [Releases](https://github.com/raphuchur/LeavingCheck/releases)
 
 **LeavingCheck** ist eine schlanke, vollständig offline arbeitende Android-Checklisten-App in **Kotlin**, **Jetpack Compose** und **Material 3**. Sie hilft dir beim Verlassen der Wohnung sicherzugehen, dass Herd, Fenster, Licht oder Wohnungstür erledigt sind – per Fingertipp oder durch kurzes Dranhalten an einen **NFC-Sticker**.
 
@@ -37,13 +37,12 @@
 
 ## APK herunterladen & installieren
 
-### Weg 1: Fertige APK über GitHub Actions (ohne Android Studio)
+### Weg 1: Fertige APK direkt über GitHub Releases laden (ohne Android Studio)
 
-1. Öffne [github.com/raphuchur/LeaveCheck](https://github.com/raphuchur/LeaveCheck) und wechsle in den Reiter **Actions**.
-2. Wähle den neuesten erfolgreichen Lauf von **Build LeavingCheck APK**.
-3. Scrolle nach unten zu **Artifacts** und lade das Paket `leavingCheck_<Version>` herunter.
-4. Entpacke die Datei und übertrage `leavingCheck_<Version>.apk` (z. B. `leavingCheck_1.0.5.apk`) auf dein Android-Smartphone.
-5. Tippe die APK-Datei auf dem Smartphone an und erlaube bei Bedarf *„Aus dieser Quelle installieren“*.
+1. Öffne [github.com/raphuchur/LeavingCheck/releases](https://github.com/raphuchur/LeavingCheck/releases) (bleibt im privaten Repository nur für dich sichtbar).
+2. Wähle das neueste Release (`LeavingCheck v1.0.x`) und tippe unter **Assets** direkt auf `leavingCheck_<Version>.apk` (kein Entpacken einer ZIP-Datei nötig).
+3. Tippe die heruntergeladene APK-Datei auf deinem Android-Smartphone an und erlaube bei Bedarf *„Aus dieser Quelle installieren“*.
+4. *(Optional)* Zusätzlich steht jeder Build 30 Tage lang auch im Reiter **Actions** als Workflow-Artifact bereit.
 
 ### Weg 2: Lokal in Android Studio / Terminal bauen
 
@@ -87,7 +86,7 @@ Tippe oben rechts auf das **Zahnrad-Symbol (Einstellungen)**, um alle Automatik-
 | **Heim-WLAN-Name (SSID)** | Hinterlege dein Heim-WLAN manuell oder tippe auf *„Aktuelles WLAN“*. |
 | **Täglicher Reset zur festen Uhrzeit** | Setzt alle Haken einmal pro Tag ab der gewählten Uhrzeit (z. B. `04:00 Uhr`) automatisch zurück – völlig unabhängig vom WLAN. |
 | **Erscheinungsbild (Dark Mode)** | Wähle zwischen **System**, **Hell** und **Dunkel**. |
-| **Kurzanleitung & GitHub-Link** | Kompakte Hilfe direkt in der App sowie Direktlink zu [github.com/raphuchur/LeaveCheck](https://github.com/raphuchur/LeaveCheck). |
+| **Kurzanleitung & GitHub-Link** | Kompakte Hilfe direkt in der App sowie Direktlink zu [github.com/raphuchur/LeavingCheck](https://github.com/raphuchur/LeavingCheck). |
 
 ### Warum verlangt Android die Standortfreigabe für das Heim-WLAN?
 
@@ -98,9 +97,9 @@ Ab Android 10 stuft Google den Namen eines verbundenen WLANs (SSID) als standort
 ## Automatische Versionierung & APK-Build
 
 - **Dateiname:** Jede erzeugte APK heißt automatisch `leavingCheck_<Version>.apk`.
-- **Automatische Version in GitHub Actions:**
-  - Bei jedem Push auf `main`/`master` erhöht sich die Version automatisch auf `1.0.<GITHUB_RUN_NUMBER>` (z. B. `leavingCheck_1.0.4.apk`).
-  - Beim Pushen eines Git-Tags wie `v1.2.0` übernimmt der Workflow automatisch den Tag-Namen → `leavingCheck_1.2.0.apk`.
+- **Automatische Version & Releases in GitHub Actions:**
+  - Bei jedem Push auf `main`/`master` erhöht sich die Version automatisch auf `1.0.<GITHUB_RUN_NUMBER>` und es wird automatisch ein neues Release `v1.0.<GITHUB_RUN_NUMBER>` mit direkt herunterladbarer `leavingCheck_1.0.<GITHUB_RUN_NUMBER>.apk` und automatischen Release-Notes auf der **Releases**-Seite erstellt (im privaten Repo bleiben Releases automatisch privat).
+  - Beim Pushen eines Git-Tags wie `v1.2.0` übernimmt der Workflow automatisch den Tag-Namen → Release `v1.2.0` mit `leavingCheck_1.2.0.apk`.
 - **Automatische Version lokal:** Ohne übergebene Parameter ermittelt `app/build.gradle.kts` die Commit-Anzahl über `git rev-list --count HEAD` und erzeugt daraus automatisch `versionCode` und `versionName = "1.0.<Commits>"`.
 
 ---

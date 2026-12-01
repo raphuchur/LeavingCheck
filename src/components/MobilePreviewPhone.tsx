@@ -24,7 +24,7 @@ import {
 } from '../types/leavingCheck';
 import { formatLastChecked } from '../utils/timeFormat';
 
-const GITHUB_URL = 'https://github.com/raphuchur/LeaveCheck';
+const GITHUB_URL = 'https://github.com/raphuchur/LeavingCheck';
 const MIN_AWAY_PRESETS = [0, 5, 10, 15, 30, 60];
 
 interface MobilePreviewPhoneProps {
@@ -756,7 +756,7 @@ export function MobilePreviewPhone({
                   rel="noopener noreferrer"
                   className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-slate-50 px-4 py-2 text-xs font-medium text-slate-800 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
                 >
-                  <span>GitHub: raphuchur/LeaveCheck</span>
+                  <span>GitHub: raphuchur/LeavingCheck</span>
                   <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                 </a>
                 <p className="text-center font-mono text-[11px] text-slate-400">

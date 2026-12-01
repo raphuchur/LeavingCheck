@@ -29,7 +29,7 @@ export const ANDROID_BUILD_FILES: AndroidProjectFile[] = [
     path: '.github/workflows/build-apk.yml',
     category: 'APK-CI-Pipeline',
     language: 'yaml',
-    summary: 'Automatische Versionierung (1.0.<Run>) und APK-Build als leavingCheck_<Version>.apk',
+    summary: 'Automatische Versionierung (1.0.<Run>), APK-Build & privates GitHub Release mit leavingCheck_<Version>.apk',
     content: buildApkYml,
   },
   {
@@ -183,7 +183,7 @@ export const ANDROID_BUILD_FILES: AndroidProjectFile[] = [
     path: 'README.md',
     category: 'APK-CI-Pipeline',
     language: 'markdown',
-    summary: 'Ausführliche GitHub-Dokumentation für raphuchur/LeaveCheck inkl. Homescreen-Widget & Karenzzeit',
+    summary: 'Ausführliche GitHub-Dokumentation für raphuchur/LeavingCheck inkl. Releases, Homescreen-Widget & Karenzzeit',
     content: readmeMd,
   },
 ];

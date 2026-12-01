@@ -6,6 +6,9 @@ on:
     tags: [ 'v*' ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
@@ -62,3 +65,20 @@ jobs:
           name: leavingCheck_${{ steps.version.outputs.version_name }}
           path: app/build/outputs/apk/debug/leavingCheck_${{ steps.version.outputs.version_name }}.apk
           retention-days: 30
+
+      - name: GitHub Release mit direktem APK-Download veröffentlichen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP_VERSION: ${{ steps.version.outputs.version_name }}
+          APK_PATH: app/build/outputs/apk/debug/leavingCheck_${{ steps.version.outputs.version_name }}.apk
+        shell: bash
+        run: |
+          RELEASE_TAG="v${APP_VERSION}"
+          if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
+            gh release upload "${RELEASE_TAG}" "${APK_PATH}" --clobber
+          else
+            gh release create "${RELEASE_TAG}" "${APK_PATH}" \
+              --target "${GITHUB_SHA}" \
+              --title "LeavingCheck v${APP_VERSION}" \
+              --generate-notes
+          fi

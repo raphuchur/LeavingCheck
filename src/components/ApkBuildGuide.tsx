@@ -9,7 +9,8 @@ import {
   Wifi,
 } from 'lucide-react';
 
-const GITHUB_URL = 'https://github.com/raphuchur/LeaveCheck';
+const GITHUB_URL = 'https://github.com/raphuchur/LeavingCheck';
+const GITHUB_RELEASES_URL = 'https://github.com/raphuchur/LeavingCheck/releases';
 
 interface ApkBuildGuideProps {
   onDownloadZip: () => void;
@@ -38,12 +39,12 @@ export function ApkBuildGuide({ onDownloadZip, isExporting }: ApkBuildGuideProps
 
         <div className="flex flex-wrap items-center gap-3">
           <a
-            href={GITHUB_URL}
+            href={GITHUB_RELEASES_URL}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-800 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:hover:bg-slate-800"
           >
-            <span>GitHub öffnen</span>
+            <span>GitHub Releases öffnen</span>
             <ExternalLink className="h-4 w-4" aria-hidden="true" />
           </a>
 
@@ -80,7 +81,7 @@ export function ApkBuildGuide({ onDownloadZip, isExporting }: ApkBuildGuideProps
               rel="noopener noreferrer"
               className="font-medium text-blue-700 underline underline-offset-2 dark:text-blue-400"
             >
-              raphuchur/LeaveCheck
+              raphuchur/LeavingCheck
             </a>
             .
           </p>
@@ -100,11 +101,10 @@ export function ApkBuildGuide({ onDownloadZip, isExporting }: ApkBuildGuideProps
                 2.
               </span>
               <span>
-                Auf GitHub erscheint sofort die ausführliche <strong>README.md</strong> und im
-                Reiter <strong>Actions</strong> startet automatisch{' '}
-                <strong>Build LeavingCheck APK</strong> (Version{' '}
-                <code className="font-mono text-xs">1.0.&lt;Run-Nummer&gt;</code> oder Git-Tag{' '}
-                <code className="font-mono text-xs">v*</code>).
+                Der Workflow baut automatisch{' '}
+                <code className="font-mono text-xs">leavingCheck_1.0.&lt;Run&gt;.apk</code> (oder
+                Git-Tag <code className="font-mono text-xs">v*</code>) und erstellt im privaten Repo
+                automatisch ein neues <strong>GitHub Release</strong> inkl. Release-Notes.
               </span>
             </li>
             <li className="flex gap-3">
@@ -112,9 +112,18 @@ export function ApkBuildGuide({ onDownloadZip, isExporting }: ApkBuildGuideProps
                 3.
               </span>
               <span>
-                Unter <strong>Artifacts</strong> lädst du nach ~2 Minuten{' '}
-                <code className="font-mono text-xs">leavingCheck_1.0.x.apk</code> herunter und
-                installierst sie direkt auf deinem Android-Smartphone.
+                Unter{' '}
+                <a
+                  href={GITHUB_RELEASES_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-medium text-blue-700 underline underline-offset-2 dark:text-blue-400"
+                >
+                  Releases
+                </a>{' '}
+                lädst du die fertige{' '}
+                <code className="font-mono text-xs">leavingCheck_1.0.x.apk</code> direkt ohne
+                ZIP-Entpacken auf dein Android-Smartphone (bleibt im privaten Repo privat).
               </span>
             </li>
           </ol>
@@ -124,7 +133,8 @@ export function ApkBuildGuide({ onDownloadZip, isExporting }: ApkBuildGuideProps
             die Workflow-Datei ablehnt (fehlendes <code className="font-mono">workflow</code>-Recht
             der AI-Studio-Verknüpfung), lege{' '}
             <code className="font-mono">.github/workflows/build-apk.yml</code> einmalig direkt im
-            GitHub-Browser an – danach löst jeder künftige AI-Studio-Push die Action automatisch aus.
+            GitHub-Browser an – danach löst jeder künftige AI-Studio-Push automatisch Build &amp;
+            Release aus.
           </p>
         </article>
 
