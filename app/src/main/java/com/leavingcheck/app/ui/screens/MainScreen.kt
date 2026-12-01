@@ -36,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.leavingcheck.app.data.CheckItem
+import com.leavingcheck.app.i18n.LocalAppStrings
 import com.leavingcheck.app.ui.components.AddOrRenameItemDialog
 import com.leavingcheck.app.ui.components.CheckItemRow
 import com.leavingcheck.app.ui.components.HomeSelectorBar
@@ -57,6 +58,7 @@ private enum class AppDestination {
 @Composable
 fun MainScreen(viewModel: LeavingCheckViewModel) {
     val context = LocalContext.current
+    val strings = LocalAppStrings.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -85,7 +87,7 @@ fun MainScreen(viewModel: LeavingCheckViewModel) {
                 is UpdateInstallAction.OpenUnknownSourcesSettings -> action.intent
             }
             runCatching { context.startActivity(targetIntent) }.onFailure {
-                snackbarHostState.showSnackbar("Android-Installer konnte nicht gestartet werden")
+                snackbarHostState.showSnackbar(strings["update.err_installer_launch"])
             }
         }
     }
@@ -96,9 +98,9 @@ fun MainScreen(viewModel: LeavingCheckViewModel) {
                 title = {
                     Text(
                         text = if (activeDestination == AppDestination.CHECKLIST) {
-                            "LeavingCheck"
+                            strings["topbar.title_checklist"]
                         } else {
-                            "NFC-Tags beschreiben"
+                            strings["topbar.title_nfc_writer"]
                         },
                         fontWeight = FontWeight.SemiBold
                     )
@@ -108,14 +110,14 @@ fun MainScreen(viewModel: LeavingCheckViewModel) {
                         IconButton(onClick = viewModel::onManualReset) {
                             Icon(
                                 imageVector = Icons.Rounded.Refresh,
-                                contentDescription = "Aktuelles Zuhause zurücksetzen"
+                                contentDescription = strings["topbar.reset_home_cd"]
                             )
                         }
                     }
                     IconButton(onClick = { showSettingsSheet = true }) {
                         Icon(
                             imageVector = Icons.Rounded.Settings,
-                            contentDescription = "Einstellungen"
+                            contentDescription = strings["topbar.settings_cd"]
                         )
                     }
                 }
@@ -132,10 +134,10 @@ fun MainScreen(viewModel: LeavingCheckViewModel) {
                     icon = {
                         Icon(
                             imageVector = Icons.Rounded.Checklist,
-                            contentDescription = "Checkliste"
+                            contentDescription = strings["nav.checklist"]
                         )
                     },
-                    label = { Text("Checkliste") }
+                    label = { Text(strings["nav.checklist"]) }
                 )
                 NavigationBarItem(
                     selected = activeDestination == AppDestination.NFC_WRITER,
@@ -143,10 +145,10 @@ fun MainScreen(viewModel: LeavingCheckViewModel) {
                     icon = {
                         Icon(
                             imageVector = Icons.Rounded.Nfc,
-                            contentDescription = "NFC-Tags"
+                            contentDescription = strings["nav.nfc_tags"]
                         )
                     },
-                    label = { Text("NFC-Tags") }
+                    label = { Text(strings["nav.nfc_tags"]) }
                 )
             }
         },
@@ -156,7 +158,7 @@ fun MainScreen(viewModel: LeavingCheckViewModel) {
                 FloatingActionButton(onClick = { showAddDialog = true }) {
                     Icon(
                         imageVector = Icons.Rounded.Add,
-                        contentDescription = "Prüfpunkt hinzufügen"
+                        contentDescription = strings["topbar.add_item_cd"]
                     )
                 }
             }
@@ -236,9 +238,9 @@ fun MainScreen(viewModel: LeavingCheckViewModel) {
 
     if (showAddDialog) {
         AddOrRenameItemDialog(
-            title = "Neuer Punkt (${uiState.activeHome.name})",
+            title = strings.format("dialog.add_item_title", "home" to uiState.activeHome.name),
             initialValue = "",
-            confirmLabel = "Hinzufügen",
+            confirmLabel = strings["dialog.add_item_confirm"],
             onDismiss = { showAddDialog = false },
             onConfirm = { newTitle ->
                 viewModel.onAddItem(newTitle)
@@ -249,9 +251,9 @@ fun MainScreen(viewModel: LeavingCheckViewModel) {
 
     if (showAddForNfcDialog) {
         AddOrRenameItemDialog(
-            title = "Neuer NFC-Punkt (${uiState.activeHome.name})",
+            title = strings.format("dialog.add_nfc_item_title", "home" to uiState.activeHome.name),
             initialValue = "",
-            confirmLabel = "Anlegen & beschreiben",
+            confirmLabel = strings["dialog.add_nfc_item_confirm"],
             onDismiss = { showAddForNfcDialog = false },
             onConfirm = { newTitle ->
                 viewModel.onCreateItemAndStartNfcWrite(newTitle)
@@ -262,9 +264,9 @@ fun MainScreen(viewModel: LeavingCheckViewModel) {
 
     renameTarget?.let { target ->
         AddOrRenameItemDialog(
-            title = "Prüfpunkt umbenennen",
+            title = strings["dialog.rename_item_title"],
             initialValue = target.title,
-            confirmLabel = "Speichern",
+            confirmLabel = strings["dialog.save"],
             onDismiss = { renameTarget = null },
             onConfirm = { newTitle ->
                 viewModel.onRenameItem(target.id, newTitle)
@@ -296,6 +298,9 @@ fun MainScreen(viewModel: LeavingCheckViewModel) {
             onSelectMinAwayMinutes = viewModel::onSelectMinAwayMinutes,
             onUpdateDailyTimeReset = viewModel::onUpdateDailyTimeReset,
             onSelectThemeMode = viewModel::onSelectThemeMode,
+            availableLanguages = viewModel.availableLanguages,
+            systemLanguageName = viewModel.getSystemLanguageDisplayName(),
+            onSelectLanguage = viewModel::onSelectLanguage,
             onToggleAutoUpdateCheck = viewModel::onToggleAutoUpdateCheck,
             onCheckForUpdates = viewModel::onCheckForUpdatesManual,
             onDownloadUpdate = viewModel::onStartApkDownload,

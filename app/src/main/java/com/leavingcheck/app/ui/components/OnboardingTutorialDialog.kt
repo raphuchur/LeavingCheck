@@ -37,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.leavingcheck.app.i18n.LocalAppStrings
 
 private data class TutorialStep(
     val title: String,
@@ -44,42 +45,44 @@ private data class TutorialStep(
     val icon: ImageVector
 )
 
-private val TUTORIAL_STEPS = listOf(
-    TutorialStep(
-        title = "Alles geprüft vor dem Gehen",
-        description = "Tippe Prüfpunkte wie Herd, Fenster oder Schlüssel einfach ab. Die Status-Karte oben wird grün, sobald alles erledigt ist – und merkt sich jederzeit den letzten Prüfzeitpunkt.",
-        icon = Icons.Rounded.Verified
-    ),
-    TutorialStep(
-        title = "NFC-Sticker für Direktstart",
-        description = "Klebe NFC-Sticker (NTAG213/215/216) an Herd, Balkon- oder Haustür und beschreibe sie im Tab „NFC-Tags“. Danach öffnet dein entsperrtes Handy selbst bei geschlossener App direkt LeavingCheck und hakt sofort ab.",
-        icon = Icons.Rounded.Nfc
-    ),
-    TutorialStep(
-        title = "Mehrere Zuhause & gemeinsame Tags",
-        description = "Lege mehrere Wohnungen an (z. B. Mein Zuhause & Bei Freundin) und wechsle oben in der Leiste oder automatisch per WLAN und NFC. Beschriebene Tags enthalten Namen und Zuhause offline – perfekt für zwei Handys ohne Account.",
-        icon = Icons.Rounded.Home
-    ),
-    TutorialStep(
-        title = "Automatischer Reset beim Heimkommen",
-        description = "Hinterlege deine Heim-WLANs in den Einstellungen. Haken werden erst zurückgesetzt, wenn du nach der Karenzzeit (Standard 10 Min.) wieder heimkommst – niemals unterwegs und nicht beim kurzen Müllrausbringen.",
-        icon = Icons.Rounded.Wifi
-    ),
-    TutorialStep(
-        title = "Homescreen-Widget immer im Blick",
-        description = "Halte deinen Android-Startbildschirm gedrückt → Widgets → LeavingCheck (2×1 bis 4×2). So siehst du schon vor der Tür, ob noch etwas offen ist, und öffnest die App mit einem Tipp.",
-        icon = Icons.Rounded.Widgets
-    )
-)
-
 @Composable
 fun OnboardingTutorialDialog(
     onFinish: () -> Unit
 ) {
+    val strings = LocalAppStrings.current
+    val steps = remember(strings.languageCode) {
+        listOf(
+            TutorialStep(
+                title = strings["tutorial.step1_title"],
+                description = strings["tutorial.step1_desc"],
+                icon = Icons.Rounded.Verified
+            ),
+            TutorialStep(
+                title = strings["tutorial.step2_title"],
+                description = strings["tutorial.step2_desc"],
+                icon = Icons.Rounded.Nfc
+            ),
+            TutorialStep(
+                title = strings["tutorial.step3_title"],
+                description = strings["tutorial.step3_desc"],
+                icon = Icons.Rounded.Home
+            ),
+            TutorialStep(
+                title = strings["tutorial.step4_title"],
+                description = strings["tutorial.step4_desc"],
+                icon = Icons.Rounded.Wifi
+            ),
+            TutorialStep(
+                title = strings["tutorial.step5_title"],
+                description = strings["tutorial.step5_desc"],
+                icon = Icons.Rounded.Widgets
+            )
+        )
+    }
     var stepIndex by remember { mutableIntStateOf(0) }
-    val currentStep = TUTORIAL_STEPS[stepIndex]
+    val currentStep = steps[stepIndex]
     val isFirstStep = stepIndex == 0
-    val isLastStep = stepIndex == TUTORIAL_STEPS.lastIndex
+    val isLastStep = stepIndex == steps.lastIndex
 
     Dialog(
         onDismissRequest = onFinish,
@@ -110,12 +113,16 @@ fun OnboardingTutorialDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Schritt ${stepIndex + 1} von ${TUTORIAL_STEPS.size}",
+                        text = strings.format(
+                            "tutorial.step_counter",
+                            "step" to (stepIndex + 1),
+                            "steps" to steps.size
+                        ),
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     TextButton(onClick = onFinish) {
-                        Text("Überspringen")
+                        Text(strings["tutorial.skip"])
                     }
                 }
 
@@ -160,7 +167,7 @@ fun OnboardingTutorialDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    TUTORIAL_STEPS.indices.forEach { index ->
+                    steps.indices.forEach { index ->
                         val isReached = index <= stepIndex
                         Box(
                             modifier = Modifier
@@ -186,7 +193,7 @@ fun OnboardingTutorialDialog(
                 ) {
                     if (!isFirstStep) {
                         TextButton(onClick = { stepIndex -= 1 }) {
-                            Text("Zurück")
+                            Text(strings["tutorial.back"])
                         }
                     } else {
                         Spacer(modifier = Modifier.height(1.dp))
@@ -201,7 +208,7 @@ fun OnboardingTutorialDialog(
                             }
                         }
                     ) {
-                        Text(if (isLastStep) "Los geht’s" else "Weiter")
+                        Text(if (isLastStep) strings["tutorial.done"] else strings["tutorial.next"])
                     }
                 }
             }

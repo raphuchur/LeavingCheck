@@ -7,6 +7,7 @@ import android.nfc.Tag
 import android.nfc.TagLostException
 import android.nfc.tech.Ndef
 import android.nfc.tech.NdefFormatable
+import com.leavingcheck.app.i18n.AppStrings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -35,6 +36,7 @@ object NfcTagWriter {
         itemTitle: String,
         homeShareKey: String,
         homeName: String,
+        strings: AppStrings,
         packageName: String = "com.leavingcheck.app"
     ): NfcWriteResult = withContext(Dispatchers.IO) {
         val tagUidHex = NfcTagParser.formatUidHex(tag.id)
@@ -45,9 +47,7 @@ object NfcTagWriter {
                 ndef.connect()
                 try {
                     if (!ndef.isWritable) {
-                        return@withContext NfcWriteResult.Error(
-                            "Dieser NFC-Sticker ist schreibgeschützt und kann nicht beschrieben werden."
-                        )
+                        return@withContext NfcWriteResult.Error(strings["nfc.err_read_only"])
                     }
                     val message = buildFittingMessage(
                         itemId = itemId,
@@ -60,7 +60,11 @@ object NfcTagWriter {
                     val messageSize = message.toByteArray().size
                     if (ndef.maxSize < messageSize) {
                         return@withContext NfcWriteResult.Error(
-                            "Speicherplatz auf dem Tag zu klein ($messageSize Bytes benötigt, ${ndef.maxSize} Bytes verfügbar)."
+                            strings.format(
+                                "nfc.err_too_small",
+                                "bytes" to messageSize,
+                                "maxBytes" to ndef.maxSize
+                            )
                         )
                     }
                     ndef.writeNdefMessage(message)
@@ -89,25 +93,15 @@ object NfcTagWriter {
                 }
             }
 
-            NfcWriteResult.Error(
-                "Dieser NFC-Tag unterstützt kein NDEF-Format (empfohlen: NTAG213/215/216)."
-            )
+            NfcWriteResult.Error(strings["nfc.err_unsupported"])
         } catch (_: TagLostException) {
-            NfcWriteResult.Error(
-                "Verbindung verloren – halte den NFC-Sticker ca. 1 Sekunde ruhig ans Gerät."
-            )
+            NfcWriteResult.Error(strings["nfc.err_tag_lost"])
         } catch (_: FormatException) {
-            NfcWriteResult.Error(
-                "Der NFC-Tag konnte nicht im NDEF-Format beschrieben werden."
-            )
+            NfcWriteResult.Error(strings["nfc.err_format"])
         } catch (_: IOException) {
-            NfcWriteResult.Error(
-                "Schreibfehler – bitte Sticker ruhig an die NFC-Antenne halten und erneut versuchen."
-            )
+            NfcWriteResult.Error(strings["nfc.err_io"])
         } catch (e: Exception) {
-            NfcWriteResult.Error(
-                e.localizedMessage ?: "Unbekannter Fehler beim Beschreiben des NFC-Tags."
-            )
+            NfcWriteResult.Error(e.localizedMessage ?: strings["nfc.err_unknown"])
         }
     }
 

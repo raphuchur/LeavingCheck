@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import com.leavingcheck.app.i18n.AppStrings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -186,14 +187,18 @@ class AppUpdateManager(private val context: Context) {
         return if (hasZipMagicHeader(candidate)) candidate else null
     }
 
-    suspend fun checkLatestRelease(installedVersionName: String): UpdateCheckResult =
+    suspend fun checkLatestRelease(
+        installedVersionName: String,
+        strings: AppStrings
+    ): UpdateCheckResult =
         withContext(Dispatchers.IO) {
             var connection: HttpURLConnection? = null
             try {
                 connection = openAllowedHttpsConnection(
                     rawUrl = GITHUB_LATEST_RELEASE_API,
                     userAgent = "LeavingCheck-Android/${SemVerComparator.normalize(installedVersionName)}",
-                    acceptHeader = "application/vnd.github+json"
+                    acceptHeader = "application/vnd.github+json",
+                    strings = strings
                 )
 
                 when (val code = connection.responseCode) {
@@ -215,12 +220,12 @@ class AppUpdateManager(private val context: Context) {
                         } ?: dto.assets.firstOrNull { asset ->
                             asset.name.endsWith(".apk", ignoreCase = true)
                         } ?: return@withContext UpdateCheckResult.Failure(
-                            "Neues Release v$normalizedRemote gefunden, aber noch keine APK-Datei angehängt."
+                            strings.format("update.err_no_apk", "version" to normalizedRemote)
                         )
 
                         if (!isAllowedGitHubUrl(apkAsset.browserDownloadUrl)) {
                             return@withContext UpdateCheckResult.Failure(
-                                "Download-Link des Releases stammt nicht von GitHub und wurde blockiert."
+                                strings["update.err_untrusted_url"]
                             )
                         }
 
@@ -233,7 +238,7 @@ class AppUpdateManager(private val context: Context) {
                                 versionName = normalizedRemote,
                                 tagName = dto.tagName,
                                 releaseName = dto.name?.takeIf { it.isNotBlank() } ?: "LeavingCheck v$normalizedRemote",
-                                releaseNotes = summarizeReleaseNotes(dto.body),
+                                releaseNotes = summarizeReleaseNotes(dto.body, strings),
                                 apkFileName = apkAsset.name,
                                 apkDownloadUrl = apkAsset.browserDownloadUrl,
                                 apkSizeBytes = apkAsset.size,
@@ -244,18 +249,18 @@ class AppUpdateManager(private val context: Context) {
 
                     HttpURLConnection.HTTP_NOT_FOUND -> UpdateCheckResult.UpToDate
                     HttpURLConnection.HTTP_FORBIDDEN, 429 -> UpdateCheckResult.Failure(
-                        "GitHub-Abfragelimit vorübergehend erreicht. Bitte später erneut versuchen."
+                        strings["update.err_rate_limit"]
                     )
                     else -> UpdateCheckResult.Failure(
-                        "Update-Prüfung fehlgeschlagen (HTTP $code)."
+                        strings.format("update.err_http", "code" to code)
                     )
                 }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (_: IOException) {
-                UpdateCheckResult.Failure("Keine Internetverbindung – GitHub derzeit nicht erreichbar.")
+                UpdateCheckResult.Failure(strings["update.err_offline"])
             } catch (_: Exception) {
-                UpdateCheckResult.Failure("Update-Antwort konnte nicht verarbeitet werden.")
+                UpdateCheckResult.Failure(strings["update.err_parse"])
             } finally {
                 connection?.disconnect()
             }
@@ -264,11 +269,12 @@ class AppUpdateManager(private val context: Context) {
     suspend fun downloadApk(
         release: ReleaseUpdateInfo,
         installedVersionName: String,
+        strings: AppStrings,
         onProgress: (downloadedBytes: Long, totalBytes: Long, progressPercent: Int?) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
         if (!isAllowedGitHubUrl(release.apkDownloadUrl)) {
             return@withContext Result.failure(
-                SecurityException("Ungültige Download-Quelle (nur offizielle GitHub-URLs erlaubt).")
+                SecurityException(strings["update.err_untrusted_url"])
             )
         }
 
@@ -277,7 +283,7 @@ class AppUpdateManager(private val context: Context) {
 
         val dir = updatesDir
         if (!dir.exists() && !dir.mkdirs()) {
-            return@withContext Result.failure(IOException("Update-Cache konnte nicht erstellt werden."))
+            return@withContext Result.failure(IOException(strings["update.err_cache_dir"]))
         }
 
         val targetFile = buildSafeApkFile(release.versionName)
@@ -288,17 +294,18 @@ class AppUpdateManager(private val context: Context) {
             connection = openAllowedHttpsConnection(
                 rawUrl = release.apkDownloadUrl,
                 userAgent = "LeavingCheck-Android/${SemVerComparator.normalize(installedVersionName)}",
-                acceptHeader = "application/octet-stream"
+                acceptHeader = "application/octet-stream",
+                strings = strings
             )
 
             val responseCode = connection.responseCode
             if (responseCode != HttpURLConnection.HTTP_OK) {
-                throw IOException("APK-Download fehlgeschlagen (HTTP $responseCode).")
+                throw IOException(strings.format("update.err_download_http", "code" to responseCode))
             }
 
             val totalBytes = connection.contentLengthLong.takeIf { it > 0L } ?: release.apkSizeBytes
             if (totalBytes > MAX_APK_SIZE_BYTES) {
-                throw IOException("APK überschreitet das zulässige Größenlimit.")
+                throw IOException(strings["update.err_too_large"])
             }
 
             var downloadedBytes = 0L
@@ -314,7 +321,7 @@ class AppUpdateManager(private val context: Context) {
                         if (read == -1) break
                         downloadedBytes += read
                         if (downloadedBytes > MAX_APK_SIZE_BYTES) {
-                            throw IOException("Download abgebrochen: Datei zu groß.")
+                            throw IOException(strings["update.err_too_large"])
                         }
                         output.write(buffer, 0, read)
 
@@ -336,7 +343,7 @@ class AppUpdateManager(private val context: Context) {
             }
 
             if (!hasZipMagicHeader(partFile)) {
-                throw IOException("Heruntergeladene Datei ist keine gültige APK.")
+                throw IOException(strings["update.err_invalid_apk"])
             }
 
             if (targetFile.exists()) {
@@ -400,14 +407,15 @@ class AppUpdateManager(private val context: Context) {
     private fun openAllowedHttpsConnection(
         rawUrl: String,
         userAgent: String,
-        acceptHeader: String
+        acceptHeader: String,
+        strings: AppStrings
     ): HttpURLConnection {
         var currentUrl = rawUrl
         var redirects = 0
 
         while (redirects <= MAX_REDIRECTS) {
             if (!isAllowedGitHubUrl(currentUrl)) {
-                throw SecurityException("Nicht erlaubte Ziel-URL: $currentUrl")
+                throw SecurityException(strings["update.err_untrusted_url"])
             }
 
             val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
@@ -424,7 +432,7 @@ class AppUpdateManager(private val context: Context) {
                 val location = conn.getHeaderField("Location")
                 conn.disconnect()
                 if (location.isNullOrBlank()) {
-                    throw IOException("Ungültige Weiterleitung ohne Zieladresse.")
+                    throw IOException(strings["update.err_redirect"])
                 }
                 currentUrl = URL(URL(currentUrl), location).toString()
                 redirects += 1
@@ -434,7 +442,7 @@ class AppUpdateManager(private val context: Context) {
             return conn
         }
 
-        throw IOException("Zu viele Weiterleitungen beim Abrufen des Updates.")
+        throw IOException(strings["update.err_redirect"])
     }
 
     private fun buildSafeApkFile(versionName: String): File {
@@ -473,15 +481,16 @@ class AppUpdateManager(private val context: Context) {
         }.getOrDefault(false)
     }
 
-    private fun summarizeReleaseNotes(rawBody: String?): String {
-        if (rawBody.isNullOrBlank()) return "Neue Version auf GitHub verfügbar."
+    private fun summarizeReleaseNotes(rawBody: String?, strings: AppStrings): String {
+        val fallback = strings["update.notes_fallback"]
+        if (rawBody.isNullOrBlank()) return fallback
         val cleaned = rawBody
             .lines()
             .map { it.trim().removePrefix("#").removePrefix("*").removePrefix("-").trim() }
             .filter { it.isNotBlank() }
             .take(3)
             .joinToString(" · ")
-        return cleaned.take(180).ifBlank { "Neue Version auf GitHub verfügbar." }
+        return cleaned.take(180).ifBlank { fallback }
     }
 
     companion object {

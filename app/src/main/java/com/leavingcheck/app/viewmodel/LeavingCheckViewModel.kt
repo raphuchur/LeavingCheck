@@ -16,6 +16,9 @@ import com.leavingcheck.app.data.HomeProfile
 import com.leavingcheck.app.data.LeavingCheckRepository
 import com.leavingcheck.app.data.NfcScanResult
 import com.leavingcheck.app.data.WifiEvaluationOutcome
+import com.leavingcheck.app.i18n.AppStrings
+import com.leavingcheck.app.i18n.LanguageOption
+import com.leavingcheck.app.i18n.LocalizationManager
 import com.leavingcheck.app.nfc.LeavingCheckNfcPayload
 import com.leavingcheck.app.nfc.NfcTagWriter
 import com.leavingcheck.app.nfc.NfcWriteResult
@@ -100,8 +103,17 @@ data class LeavingCheckUiState(
 
 class LeavingCheckViewModel(
     private val repository: LeavingCheckRepository,
-    private val updateManager: AppUpdateManager
+    private val updateManager: AppUpdateManager,
+    private val localizationManager: LocalizationManager
 ) : ViewModel() {
+
+    val availableLanguages: List<LanguageOption>
+        get() = localizationManager.availableLanguages
+
+    fun getSystemLanguageDisplayName(): String = localizationManager.getSystemLanguageDisplayName()
+
+    private fun strings(): AppStrings =
+        localizationManager.getStrings(uiState.value.settings.languageCode)
 
     private val pendingNewNfcItem = MutableStateFlow<CheckItem?>(null)
     private val nfcWriteStatus = MutableStateFlow<NfcWriteStatus>(NfcWriteStatus.Idle)
@@ -149,7 +161,7 @@ class LeavingCheckViewModel(
         viewModelScope.launch {
             val created = repository.addHome(name, initialWifiSsid, addStarterItems)
             if (created != null) {
-                _snackbarMessages.tryEmit("Zuhause „${created.name}“ angelegt")
+                _snackbarMessages.tryEmit(strings().format("snackbar.home_added", "home" to created.name))
             }
         }
     }
@@ -157,7 +169,7 @@ class LeavingCheckViewModel(
     fun onRenameHome(homeId: String, newName: String) {
         viewModelScope.launch {
             repository.renameHome(homeId, newName)
-            _snackbarMessages.tryEmit("Zuhause umbenannt")
+            _snackbarMessages.tryEmit(strings()["snackbar.home_renamed"])
         }
     }
 
@@ -166,9 +178,9 @@ class LeavingCheckViewModel(
             val deleted = repository.deleteHome(homeId)
             if (deleted) {
                 nfcWriteStatus.value = NfcWriteStatus.Idle
-                _snackbarMessages.tryEmit("Zuhause entfernt")
+                _snackbarMessages.tryEmit(strings()["snackbar.home_deleted"])
             } else {
-                _snackbarMessages.tryEmit("Mindestens ein Zuhause muss bestehen bleiben")
+                _snackbarMessages.tryEmit(strings()["snackbar.home_min_one"])
             }
         }
     }
@@ -177,7 +189,7 @@ class LeavingCheckViewModel(
         viewModelScope.launch {
             val clean = ssid.trim()
             if (repository.addWifiSsidToHome(homeId, clean)) {
-                _snackbarMessages.tryEmit("WLAN „$clean“ gespeichert")
+                _snackbarMessages.tryEmit(strings().format("snackbar.wifi_saved", "ssid" to clean))
             }
         }
     }
@@ -185,7 +197,7 @@ class LeavingCheckViewModel(
     fun onRemoveWifiSsidFromHome(homeId: String, ssid: String) {
         viewModelScope.launch {
             repository.removeWifiSsidFromHome(homeId, ssid)
-            _snackbarMessages.tryEmit("WLAN „$ssid“ entfernt")
+            _snackbarMessages.tryEmit(strings().format("snackbar.wifi_removed", "ssid" to ssid))
         }
     }
 
@@ -213,7 +225,7 @@ class LeavingCheckViewModel(
     fun onUnlinkNfcTag(id: String) {
         viewModelScope.launch {
             repository.unlinkNfcTag(id)
-            _snackbarMessages.tryEmit("NFC-Verknüpfung entfernt")
+            _snackbarMessages.tryEmit(strings()["snackbar.nfc_unlinked"])
         }
     }
 
@@ -221,7 +233,9 @@ class LeavingCheckViewModel(
         val activeHome = uiState.value.activeHome
         viewModelScope.launch {
             repository.resetChecksForHome(activeHome.id)
-            _snackbarMessages.tryEmit("Checkliste „${activeHome.name}“ zurückgesetzt")
+            _snackbarMessages.tryEmit(
+                strings().format("snackbar.checklist_reset", "home" to activeHome.name)
+            )
         }
     }
 
@@ -259,6 +273,7 @@ class LeavingCheckViewModel(
 
         nfcWriteStatus.value = NfcWriteStatus.Writing(targetItem, targetHomeName)
         viewModelScope.launch {
+            val s = strings()
             when (
                 val result = NfcTagWriter.writeCheckItemTag(
                     tag = tag,
@@ -266,6 +281,7 @@ class LeavingCheckViewModel(
                     itemTitle = targetItem.title,
                     homeShareKey = targetHome.shareKey,
                     homeName = targetHome.name,
+                    strings = s,
                     packageName = packageName
                 )
             ) {
@@ -279,7 +295,11 @@ class LeavingCheckViewModel(
                         byteCount = result.byteCount
                     )
                     _snackbarMessages.tryEmit(
-                        "✓ NFC-Sticker für „${targetItem.title}“ (${targetHome.name}) beschrieben"
+                        s.format(
+                            "snackbar.nfc_written",
+                            "title" to targetItem.title,
+                            "home" to targetHome.name
+                        )
                     )
                 }
 
@@ -300,6 +320,7 @@ class LeavingCheckViewModel(
         onHapticTrigger: () -> Unit
     ) {
         viewModelScope.launch {
+            val s = strings()
             when (val result = repository.handleNfcTagScanned(tagUidHex, payload)) {
                 is NfcScanResult.CheckedExisting -> {
                     onHapticTrigger()
@@ -308,17 +329,31 @@ class LeavingCheckViewModel(
                     } else {
                         ""
                     }
-                    _snackbarMessages.tryEmit("✓ ${result.item.title}$homeSuffix per NFC bestätigt")
+                    _snackbarMessages.tryEmit(
+                        s.format(
+                            "snackbar.nfc_checked",
+                            "title" to result.item.title,
+                            "homeSuffix" to homeSuffix
+                        )
+                    )
                 }
 
                 is NfcScanResult.CreatedFromSharedTag -> {
                     onHapticTrigger()
-                    val detail = if (result.createdHome) {
-                        "Zuhause „${result.home.name}“ & „${result.item.title}“ übernommen und bestätigt"
+                    val msg = if (result.createdHome) {
+                        s.format(
+                            "snackbar.nfc_shared_created_home",
+                            "home" to result.home.name,
+                            "title" to result.item.title
+                        )
                     } else {
-                        "„${result.item.title}“ (${result.home.name}) übernommen & bestätigt"
+                        s.format(
+                            "snackbar.nfc_shared_created_item",
+                            "title" to result.item.title,
+                            "home" to result.home.name
+                        )
                     }
-                    _snackbarMessages.tryEmit("✓ $detail")
+                    _snackbarMessages.tryEmit(msg)
                 }
 
                 is NfcScanResult.CreatedNew -> {
@@ -327,7 +362,7 @@ class LeavingCheckViewModel(
                 }
 
                 null -> {
-                    _snackbarMessages.tryEmit("NFC-Tag konnte keinem Prüfpunkt zugeordnet werden")
+                    _snackbarMessages.tryEmit(s["snackbar.nfc_unmatched"])
                 }
             }
         }
@@ -337,20 +372,27 @@ class LeavingCheckViewModel(
         val pending = pendingNewNfcItem.value ?: return
         pendingNewNfcItem.value = null
         val trimmed = title.trim()
+        val s = strings()
         if (trimmed.isNotEmpty()) {
             viewModelScope.launch {
                 repository.renameItem(pending.id, trimmed)
-                _snackbarMessages.tryEmit("✓ $trimmed per NFC angelegt & bestätigt")
+                _snackbarMessages.tryEmit(
+                    s.format("snackbar.nfc_created_named", "title" to trimmed)
+                )
             }
         } else {
-            _snackbarMessages.tryEmit("✓ ${pending.title} per NFC angelegt")
+            _snackbarMessages.tryEmit(
+                s.format("snackbar.nfc_created_default", "title" to pending.title)
+            )
         }
     }
 
     fun onDismissNewNfcItemDialog() {
         val pending = pendingNewNfcItem.value ?: return
         pendingNewNfcItem.value = null
-        _snackbarMessages.tryEmit("✓ ${pending.title} automatisch gespeichert")
+        _snackbarMessages.tryEmit(
+            strings().format("snackbar.nfc_kept_default", "title" to pending.title)
+        )
     }
 
     fun onToggleHomeWifiReset(enabled: Boolean) {
@@ -367,6 +409,10 @@ class LeavingCheckViewModel(
 
     fun onSelectThemeMode(mode: AppThemeMode) {
         viewModelScope.launch { repository.setThemeMode(mode) }
+    }
+
+    fun onSelectLanguage(languageCode: String) {
+        viewModelScope.launch { repository.setLanguageCode(languageCode) }
     }
 
     fun onOpenTutorial() {
@@ -416,7 +462,7 @@ class LeavingCheckViewModel(
             updateStatus.value = AppUpdateStatus.Checking
         }
 
-        when (val result = updateManager.checkLatestRelease(BuildConfig.VERSION_NAME)) {
+        when (val result = updateManager.checkLatestRelease(BuildConfig.VERSION_NAME, strings())) {
             is UpdateCheckResult.Available -> {
                 repository.recordUpdateCheckTimestamp()
                 val cachedApk = updateManager.findValidCachedApk(result.release.versionName)
@@ -461,6 +507,7 @@ class LeavingCheckViewModel(
 
         downloadJob?.cancel()
         downloadJob = viewModelScope.launch {
+            val s = strings()
             updateStatus.value = AppUpdateStatus.Downloading(
                 release = release,
                 downloadedBytes = 0L,
@@ -470,7 +517,8 @@ class LeavingCheckViewModel(
             try {
                 val downloadResult = updateManager.downloadApk(
                     release = release,
-                    installedVersionName = BuildConfig.VERSION_NAME
+                    installedVersionName = BuildConfig.VERSION_NAME,
+                    strings = s
                 ) { downloaded, total, percent ->
                     updateStatus.value = AppUpdateStatus.Downloading(
                         release = release,
@@ -490,7 +538,7 @@ class LeavingCheckViewModel(
                     onLaunchApkInstall()
                 }.onFailure { error ->
                     updateStatus.value = AppUpdateStatus.Error(
-                        message = error.message ?: "APK-Download fehlgeschlagen.",
+                        message = error.message ?: s["update.err_download_failed"],
                         fallbackRelease = release
                     )
                 }
@@ -510,12 +558,13 @@ class LeavingCheckViewModel(
             if (current is AppUpdateStatus.Downloading) {
                 updateStatus.value = AppUpdateStatus.UpdateAvailable(current.release)
             }
-            _snackbarMessages.tryEmit("Download abgebrochen – temporäre Datei entfernt")
+            _snackbarMessages.tryEmit(strings()["snackbar.download_cancelled"])
         }
     }
 
     fun onLaunchApkInstall() {
         val ready = updateStatus.value as? AppUpdateStatus.ReadyToInstall ?: return
+        val s = strings()
         if (!updateManager.canRequestPackageInstalls()) {
             updateStatus.value = ready.copy(needsInstallPermission = true)
             _installActions.tryEmit(
@@ -523,16 +572,14 @@ class LeavingCheckViewModel(
                     updateManager.createUnknownSourcesSettingsIntent()
                 )
             )
-            _snackbarMessages.tryEmit(
-                "Bitte „Aus dieser Quelle zulassen“ aktivieren und danach auf „Jetzt installieren“ tippen"
-            )
+            _snackbarMessages.tryEmit(s["snackbar.install_permission_hint"])
             return
         }
 
         val installIntent = updateManager.createInstallApkIntent(ready.apkFilePath)
         if (installIntent == null) {
             updateStatus.value = AppUpdateStatus.UpdateAvailable(ready.release)
-            _snackbarMessages.tryEmit("APK-Datei nicht mehr im Cache – bitte erneut laden")
+            _snackbarMessages.tryEmit(s["snackbar.apk_missing_cache"])
             return
         }
 
@@ -558,7 +605,7 @@ class LeavingCheckViewModel(
                 }
             }
             if (deleted > 0) {
-                _snackbarMessages.tryEmit("Update ausgeblendet – ungenutzte APK aus Cache gelöscht")
+                _snackbarMessages.tryEmit(strings()["snackbar.update_dismissed_cleaned"])
             }
         }
     }
@@ -573,20 +620,23 @@ class LeavingCheckViewModel(
     }
 
     fun onWifiEvaluation(outcome: WifiEvaluationOutcome) {
+        val s = strings()
         when (val event = outcome.resetEvent) {
             is AutoResetEvent.HomeWifiReturn -> {
                 _snackbarMessages.tryEmit(
-                    "Willkommen zurück in „${event.homeName}“ – Checkliste zurückgesetzt"
+                    s.format("snackbar.wifi_return_reset", "home" to event.homeName)
                 )
             }
 
             is AutoResetEvent.DailyScheduledTime -> {
-                _snackbarMessages.tryEmit("Täglicher Uhrzeit-Reset ausgeführt")
+                _snackbarMessages.tryEmit(s["snackbar.daily_reset_done"])
             }
 
             null -> {
                 outcome.switchedHomeName?.let { homeName ->
-                    _snackbarMessages.tryEmit("Per WLAN gewechselt zu „$homeName“")
+                    _snackbarMessages.tryEmit(
+                        s.format("snackbar.wifi_switched_home", "home" to homeName)
+                    )
                 }
             }
         }
@@ -594,11 +644,12 @@ class LeavingCheckViewModel(
 
     class Factory(
         private val repository: LeavingCheckRepository,
-        private val updateManager: AppUpdateManager
+        private val updateManager: AppUpdateManager,
+        private val localizationManager: LocalizationManager
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return LeavingCheckViewModel(repository, updateManager) as T
+            return LeavingCheckViewModel(repository, updateManager, localizationManager) as T
         }
     }
 }

@@ -18,6 +18,7 @@ Schlanke, lokal arbeitende Android-Checklisten-App für den Moment vor dem Verla
 - **Automatischer Reset mit Karenzzeit:** Setzt beim Heimkommen ins jeweilige Heim-WLAN automatisch zurück (Standard: erst ab 10 Min. Abwesenheit) – optional zusätzlich täglich zu einer festen Uhrzeit.
 - **Homescreen-Widget (2×1 bis 4×2):** Zeigt Status, letzte Prüfzeit und offene Punkte direkt auf dem Startbildschirm.
 - **Integrierte GitHub-Updates:** Prüft auf Wunsch max. 1× täglich (oder manuell in den Einstellungen) auf neue GitHub-Releases, lädt die APK direkt in der App und löscht nicht mehr benötigte APK-Dateien automatisch aus dem Cache.
+- **Mehrsprachig (Deutsch & Englisch):** Erkennt automatisch die Gerätesprache (Fallback: Englisch) und lässt sich jederzeit direkt in den Einstellungen umschalten.
 - **Lokal & datensparsam:** Keine Cloud, keine Accounts, kein Tracking. System-, Hell- und Dunkelmodus integriert.
 
 ---
@@ -36,6 +37,12 @@ Schlanke, lokal arbeitende Android-Checklisten-App für den Moment vor dem Verla
 - **Standort-Berechtigung fürs Heim-WLAN:** Android verlangt ab Version 10 die Standortfreigabe, damit Apps den Namen des verbundenen WLANs (SSID) auslesen dürfen. GPS-Koordinaten werden weder erhoben noch gespeichert.
 - **NFC reagiert nicht:** NFC muss in den Android-Systemeinstellungen aktiv und der Bildschirm entsperrt sein.
 - **Hintergrund-Reset verzögert sich:** Android prüft über `WorkManager` frühestens alle 15 Minuten; bei strengen Akku-Einstellungen LeavingCheck unter *App-Info → Akku* auf **Uneingeschränkt** stellen.
+
+---
+
+## Sprachen & Übersetzen / Languages & Translations
+
+Alle Sprachdateien liegen als einzelne JSON-Dateien im Ordner `locales/` (aktuell `en.json` und `de.json`). Für eine neue Sprache genügt es, `locales/en.json` zu kopieren (z. B. als `locales/fr.json`), den `_meta`-Block sowie die Texte unter `strings` zu übersetzen und einen Pull Request zu öffnen – die App erkennt neue Dateien beim nächsten Build automatisch.
 
 ---
 

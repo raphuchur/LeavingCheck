@@ -66,6 +66,7 @@ export interface AppSettingsState {
   lastDailyResetDate: string | null; // "YYYY-MM-DD"
   lastAutoResetTimestamp: number | null;
   themeMode: AppThemeMode;
+  languageCode: string; // 'system' | locale code from locales/*.json
   autoUpdateCheckEnabled: boolean;
   lastUpdateCheckTimestamp: number | null;
   dismissedUpdateVersion: string | null;
@@ -91,7 +92,7 @@ export type AndroidFileCategory =
 export interface AndroidProjectFile {
   path: string;
   category: AndroidFileCategory;
-  language: 'kotlin' | 'toml' | 'xml' | 'yaml' | 'properties' | 'markdown';
+  language: 'kotlin' | 'toml' | 'xml' | 'yaml' | 'properties' | 'markdown' | 'json';
   summary: string;
   content: string;
 }

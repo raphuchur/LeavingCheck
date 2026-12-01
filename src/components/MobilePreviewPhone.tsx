@@ -33,42 +33,17 @@ import {
   ReleaseUpdateInfo,
   WifiPermissionState,
 } from '../types/leavingCheck';
-import { formatLastChecked } from '../utils/timeFormat';
+import { AppTranslator, LANGUAGE_SYSTEM } from '../utils/i18n';
 
 const GITHUB_URL = 'https://github.com/raphuchur/LeavingCheck';
 const MIN_AWAY_PRESETS = [0, 5, 10, 15, 30, 60];
 
-const TUTORIAL_STEPS = [
-  {
-    title: 'Alles geprüft vor dem Gehen',
-    description:
-      'Tippe Prüfpunkte wie Herd, Fenster oder Schlüssel einfach ab. Die Status-Karte oben wird grün, sobald alles erledigt ist – und merkt sich jederzeit den letzten Prüfzeitpunkt.',
-    icon: CheckCircle2,
-  },
-  {
-    title: 'NFC-Sticker für Direktstart',
-    description:
-      'Klebe NFC-Sticker (NTAG213/215/216) an Herd, Balkon- oder Haustür und beschreibe sie im Tab „NFC-Tags“. Danach öffnet dein entsperrtes Handy selbst bei geschlossener App direkt LeavingCheck und hakt sofort ab.',
-    icon: Nfc,
-  },
-  {
-    title: 'Mehrere Zuhause & gemeinsame Tags',
-    description:
-      'Lege mehrere Wohnungen an (z. B. Mein Zuhause & Bei Freundin) und wechsle oben in der Leiste oder automatisch per WLAN und NFC. Beschriebene Tags enthalten Namen und Zuhause offline – perfekt für zwei Handys ohne Account.',
-    icon: Home,
-  },
-  {
-    title: 'Automatischer Reset beim Heimkommen',
-    description:
-      'Hinterlege deine Heim-WLANs in den Einstellungen. Haken werden erst zurückgesetzt, wenn du nach der Karenzzeit (Standard 10 Min.) wieder heimkommst – niemals unterwegs und nicht beim kurzen Müllrausbringen.',
-    icon: Wifi,
-  },
-  {
-    title: 'Homescreen-Widget immer im Blick',
-    description:
-      'Halte deinen Android-Startbildschirm gedrückt → Widgets → LeavingCheck (2×1 bis 4×2). So siehst du schon vor der Tür, ob noch etwas offen ist, und öffnest die App mit einem Tipp.',
-    icon: LayoutGrid,
-  },
+const TUTORIAL_STEP_DEFS = [
+  { titleKey: 'tutorial.step1_title', descKey: 'tutorial.step1_desc', icon: CheckCircle2 },
+  { titleKey: 'tutorial.step2_title', descKey: 'tutorial.step2_desc', icon: Nfc },
+  { titleKey: 'tutorial.step3_title', descKey: 'tutorial.step3_desc', icon: Home },
+  { titleKey: 'tutorial.step4_title', descKey: 'tutorial.step4_desc', icon: Wifi },
+  { titleKey: 'tutorial.step5_title', descKey: 'tutorial.step5_desc', icon: LayoutGrid },
 ] as const;
 
 interface MobilePreviewPhoneProps {
@@ -103,6 +78,8 @@ interface MobilePreviewPhoneProps {
   onSelectMinAwayMinutes: (minutes: number) => void;
   onUpdateDailyTimeReset: (enabled: boolean, timeHHmm?: string) => void;
   onSelectThemeMode: (mode: AppThemeMode) => void;
+  i18n: AppTranslator;
+  onSelectLanguage: (languageCode: string) => void;
   installedAppVersion: string;
   updateState: AppUpdateState;
   onToggleAutoUpdateCheck: (enabled: boolean) => void;
@@ -148,6 +125,8 @@ export function MobilePreviewPhone({
   onSelectMinAwayMinutes,
   onUpdateDailyTimeReset,
   onSelectThemeMode,
+  i18n,
+  onSelectLanguage,
   installedAppVersion,
   updateState,
   onToggleAutoUpdateCheck,
@@ -234,7 +213,7 @@ export function MobilePreviewPhone({
     (updateState.status === 'available' &&
       settings.dismissedUpdateVersion !== updateState.release.versionName);
 
-  const formatMb = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(1).replace('.', ',')} MB`;
+  const formatMb = (bytes: number) => i18n.formatBytesMb(bytes);
 
   const handleUseCurrentWifi = (target: 'existing' | 'newHome') => {
     if (!permissions.fineLocationGranted) {
@@ -251,9 +230,9 @@ export function MobilePreviewPhone({
       } else {
         setSsidInput(simulatedCurrentSsid);
       }
-      setWifiHint(`Aktuelles WLAN erkannt: ${simulatedCurrentSsid}`);
+      setWifiHint(i18n.t('settings.wifi_detected', { ssid: simulatedCurrentSsid }));
     } else {
-      setWifiHint('Aktuell nicht mit einem WLAN verbunden (wechsle rechts im Test-Panel).');
+      setWifiHint(i18n.t('settings.wifi_not_connected_preview'));
     }
   };
 
@@ -271,7 +250,9 @@ export function MobilePreviewPhone({
           className="text-lg font-semibold tracking-tight text-slate-900 dark:text-slate-50"
           style={{ fontFamily: 'var(--font-display)' }}
         >
-          {phoneTab === 'checklist' ? 'LeavingCheck' : 'NFC-Tags beschreiben'}
+          {phoneTab === 'checklist'
+            ? i18n.t('topbar.title_checklist')
+            : i18n.t('topbar.title_nfc_writer')}
         </span>
 
         <div className="flex items-center gap-1">
@@ -279,8 +260,8 @@ export function MobilePreviewPhone({
             <button
               type="button"
               onClick={onManualReset}
-              title={`Checkliste „${activeHome.name}“ zurücksetzen`}
-              aria-label="Aktuelles Zuhause zurücksetzen"
+              title={i18n.t('topbar.reset_home_cd')}
+              aria-label={i18n.t('topbar.reset_home_cd')}
               className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
             >
               <RotateCcw className="h-5 w-5" />
@@ -290,8 +271,8 @@ export function MobilePreviewPhone({
           <button
             type="button"
             onClick={() => setShowSettingsSheet(true)}
-            title="Einstellungen"
-            aria-label="Einstellungen öffnen"
+            title={i18n.t('topbar.settings_cd')}
+            aria-label={i18n.t('topbar.settings_cd')}
             className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
           >
             <Settings className="h-5 w-5" />
@@ -326,7 +307,7 @@ export function MobilePreviewPhone({
           className="inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-dashed border-slate-300 px-2.5 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:border-slate-400 hover:text-slate-900 dark:border-slate-700 dark:text-slate-400 dark:hover:border-slate-600 dark:hover:text-slate-200"
         >
           <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Zuhause</span>
+          <span>{i18n.t('home.add_chip')}</span>
         </button>
       </div>
 
@@ -362,18 +343,24 @@ export function MobilePreviewPhone({
             <div className="min-w-0">
               <h2 className="text-base font-semibold leading-snug">
                 {totalCount === 0
-                  ? 'Noch keine Prüfpunkte'
+                  ? i18n.t('status.empty_title')
                   : allChecked
-                    ? 'Alles geprüft – bereit zum Gehen'
-                    : `Noch ${remainingCount} von ${totalCount} Punkten offen`}
+                    ? i18n.t('status.ready_title')
+                    : i18n.t('status.pending_title', {
+                        remaining: remainingCount,
+                        total: totalCount,
+                      })}
               </h2>
               <p className="mt-0.5 text-xs opacity-80 tabular-nums">
                 {activeHome.name} ·{' '}
                 {totalCount === 0
-                  ? 'Tippe auf + oder scanne einen NFC-Sticker.'
+                  ? i18n.t('status.empty_subtitle')
                   : allChecked
-                    ? `Alle ${totalCount} Prüfpunkte wurden bestätigt.`
-                    : `${checkedCount} von ${totalCount} erledigt · Tippen oder NFC scannen`}
+                    ? i18n.t('status.ready_subtitle', { total: totalCount })
+                    : i18n.t('status.pending_subtitle', {
+                        checked: checkedCount,
+                        total: totalCount,
+                      })}
               </p>
             </div>
           </div>
@@ -393,16 +380,22 @@ export function MobilePreviewPhone({
                     <div className="min-w-0">
                       <div className="truncate text-xs font-semibold">
                         {updateState.status === 'downloading'
-                          ? `Lade Update v${updateState.release.versionName} …`
+                          ? i18n.t('update.banner_downloading_title', {
+                              version: updateState.release.versionName,
+                            })
                           : updateState.status === 'readyToInstall'
-                            ? `Update v${updateState.release.versionName} bereit`
-                            : `Update v${updateState.release.versionName} verfügbar`}
+                            ? i18n.t('update.banner_ready_title', {
+                                version: updateState.release.versionName,
+                              })
+                            : i18n.t('update.banner_available_title', {
+                                version: updateState.release.versionName,
+                              })}
                       </div>
                       <p className="mt-0.5 line-clamp-2 text-[11px] leading-relaxed opacity-85 tabular-nums">
                         {updateState.status === 'downloading'
                           ? `${updateState.progressPercent} % · ${formatMb(updateState.downloadedBytes)} / ${formatMb(updateState.totalBytes)}`
                           : updateState.status === 'readyToInstall'
-                            ? 'APK geladen – wird nach der Installation automatisch gelöscht.'
+                            ? i18n.t('update.banner_ready_desc')
                             : `${updateState.release.releaseNotes} (${formatMb(updateState.release.apkSizeBytes)})`}
                       </p>
                     </div>
@@ -412,7 +405,7 @@ export function MobilePreviewPhone({
                     <button
                       type="button"
                       onClick={() => onDismissUpdateBanner(updateState.release.versionName)}
-                      aria-label="Update-Hinweis ausblenden"
+                      aria-label={i18n.t('update.banner_dismiss_cd')}
                       className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-blue-800/75 hover:bg-blue-100 dark:text-blue-200/80 dark:hover:bg-blue-900/60"
                     >
                       <X className="h-3.5 w-3.5" />
@@ -437,7 +430,7 @@ export function MobilePreviewPhone({
                       className="inline-flex min-h-[34px] items-center gap-1.5 rounded-full bg-blue-700 px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
                     >
                       <Download className="h-3.5 w-3.5" />
-                      <span>Laden &amp; installieren</span>
+                      <span>{i18n.t('update.banner_download_install')}</span>
                     </button>
                   )}
 
@@ -447,7 +440,7 @@ export function MobilePreviewPhone({
                       onClick={onCancelUpdateDownload}
                       className="inline-flex min-h-[34px] items-center rounded-full border border-blue-300 bg-white px-3.5 py-1.5 text-xs font-medium text-blue-900 hover:bg-blue-50 dark:border-blue-700 dark:bg-slate-900 dark:text-blue-100"
                     >
-                      Abbrechen
+                      {i18n.t('dialog.cancel')}
                     </button>
                   )}
 
@@ -458,7 +451,7 @@ export function MobilePreviewPhone({
                       className="inline-flex min-h-[34px] items-center gap-1.5 rounded-full bg-blue-700 px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
                     >
                       <Download className="h-3.5 w-3.5" />
-                      <span>Jetzt installieren</span>
+                      <span>{i18n.t('update.banner_install_now')}</span>
                     </button>
                   )}
                 </div>
@@ -469,14 +462,14 @@ export function MobilePreviewPhone({
           {items.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center dark:border-slate-700 dark:bg-slate-900">
               <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
-                Keine Punkte in „{activeHome.name}“
+                {i18n.t('checklist.empty_home_title', { home: activeHome.name })}
               </p>
               <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                Lege über das Plus-Symbol einen Punkt an oder halte einen NFC-Sticker an das Gerät.
+                {i18n.t('checklist.empty_home_desc')}
               </p>
             </div>
           ) : (
-            <ul className="space-y-2.5" aria-label={`Prüfpunkte für ${activeHome.name}`}>
+            <ul className="space-y-2.5" aria-label={activeHome.name}>
               {items.map((item) => {
                 const isMenuOpen = openMenuId === item.id;
                 return (
@@ -518,7 +511,7 @@ export function MobilePreviewPhone({
                           </div>
 
                           <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-slate-500 tabular-nums dark:text-slate-400">
-                            <span>{formatLastChecked(item.lastCheckedTimestamp)}</span>
+                            <span>{i18n.formatLastChecked(item.lastCheckedTimestamp)}</span>
                             {item.nfcTagUid && (
                               <>
                                 <span aria-hidden="true">·</span>
@@ -538,7 +531,7 @@ export function MobilePreviewPhone({
                       <div className="relative shrink-0">
                         <button
                           type="button"
-                          aria-label={`Optionen für ${item.title}`}
+                          aria-label={`${i18n.t('item.options_cd')} (${item.title})`}
                           onClick={(e) => {
                             e.stopPropagation();
                             setOpenMenuId(isMenuOpen ? null : item.id);
@@ -562,7 +555,7 @@ export function MobilePreviewPhone({
                               className="flex min-h-[40px] w-full items-center gap-2.5 px-3.5 text-left text-sm text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800"
                             >
                               <Edit3 className="h-4 w-4 text-slate-500" />
-                              <span>Umbenennen</span>
+                              <span>{i18n.t('item.menu_rename')}</span>
                             </button>
 
                             {item.nfcTagUid && (
@@ -575,7 +568,7 @@ export function MobilePreviewPhone({
                                 className="flex min-h-[40px] w-full items-center gap-2.5 px-3.5 text-left text-sm text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800"
                               >
                                 <Link2Off className="h-4 w-4 text-slate-500" />
-                                <span>NFC-Verknüpfung entfernen</span>
+                                <span>{i18n.t('item.menu_unlink_nfc')}</span>
                               </button>
                             )}
 
@@ -588,7 +581,7 @@ export function MobilePreviewPhone({
                               className="flex min-h-[40px] w-full items-center gap-2.5 px-3.5 text-left text-sm text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
                             >
                               <Trash2 className="h-4 w-4" />
-                              <span>Löschen</span>
+                              <span>{i18n.t('item.menu_delete')}</span>
                             </button>
                           </div>
                         )}
@@ -609,12 +602,10 @@ export function MobilePreviewPhone({
                 <Nfc className="mt-0.5 h-6 w-6 shrink-0 text-blue-700 dark:text-blue-400" />
                 <div>
                   <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-50">
-                    NFC-Sticker für „{activeHome.name}“ beschreiben
+                    {i18n.t('nfc.idle_title', { home: activeHome.name })}
                   </h2>
                   <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-                    Speichert Prüfpunkt-Name, Zuhause-Kennung und App-Start (AAR) kompakt im
-                    Offline-v2-Format (NTAG213-geeignet) – funktioniert sofort auch auf dem Handy
-                    deiner Freundin.
+                    {i18n.t('nfc.idle_desc')}
                   </p>
                 </div>
               </div>
@@ -627,11 +618,13 @@ export function MobilePreviewPhone({
                 <Nfc className="mt-0.5 h-6 w-6 shrink-0 text-blue-700 dark:text-blue-400" />
                 <div className="min-w-0 flex-1">
                   <h2 className="text-sm font-semibold text-blue-950 dark:text-blue-100">
-                    Bereit: „{nfcWriteState.itemTitle}“ ({nfcWriteState.homeName})
+                    {i18n.t('nfc.ready_title', {
+                      title: nfcWriteState.itemTitle,
+                      home: nfcWriteState.homeName,
+                    })}
                   </h2>
                   <p className="mt-1 text-xs leading-relaxed text-blue-900/85 dark:text-blue-200/85">
-                    Halte jetzt deinen NFC-Sticker ans Smartphone (oder klicke rechts im Simulator
-                    auf einen Tag, um NDEF v2 + AAR zu schreiben).
+                    {i18n.t('nfc.ready_desc')}
                   </p>
                 </div>
               </div>
@@ -642,7 +635,7 @@ export function MobilePreviewPhone({
                   className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-blue-300 bg-white px-3 py-1.5 text-xs font-medium text-blue-900 hover:bg-blue-50 dark:border-blue-700 dark:bg-slate-900 dark:text-blue-100"
                 >
                   <X className="h-3.5 w-3.5" />
-                  <span>Abbrechen</span>
+                  <span>{i18n.t('dialog.cancel')}</span>
                 </button>
               </div>
             </div>
@@ -654,12 +647,14 @@ export function MobilePreviewPhone({
                 <CheckCircle2 className="mt-0.5 h-6 w-6 shrink-0 text-emerald-700 dark:text-emerald-400" />
                 <div>
                   <h2 className="text-sm font-semibold text-emerald-950 dark:text-emerald-100">
-                    Sticker für „{nfcWriteState.itemTitle}“ beschrieben
+                    {i18n.t('nfc.success_title', { title: nfcWriteState.itemTitle })}
                   </h2>
                   <p className="mt-1 text-xs leading-relaxed text-emerald-900/85 dark:text-emerald-200/85">
-                    UID <span className="font-mono">{nfcWriteState.tagUidHex}</span> ·{' '}
-                    {nfcWriteState.homeName} · NDEF v2 + AAR ({nfcWriteState.byteCount} Bytes)
-                    gespeichert.
+                    {i18n.t('nfc.success_desc', {
+                      uidPrefix: `UID ${nfcWriteState.tagUidHex} · `,
+                      home: nfcWriteState.homeName,
+                      bytes: nfcWriteState.byteCount,
+                    })}
                   </p>
                 </div>
               </div>
@@ -677,13 +672,13 @@ export function MobilePreviewPhone({
           >
             <Plus className="h-4 w-4 shrink-0" />
             <span className="truncate">
-              Neuen Punkt für „{activeHome.name}“ anlegen &amp; beschreiben
+              {i18n.t('nfc.create_and_write', { home: activeHome.name })}
             </span>
           </button>
 
           <div>
             <p className="mb-2 text-xs font-semibold text-slate-500 dark:text-slate-400">
-              Prüfpunkte in „{activeHome.name}“
+              {i18n.t('nfc.items_header', { home: activeHome.name })}
             </p>
             <ul className="space-y-2">
               {items.map((item) => {
@@ -712,15 +707,15 @@ export function MobilePreviewPhone({
                           {item.title}
                         </div>
                         <div className="truncate text-[11px] text-slate-500 dark:text-slate-400">
-                          {item.nfcTagProgrammed
-                            ? `v2 + AAR beschrieben (${item.nfcTagUid})`
+                          {item.nfcTagProgrammed && item.nfcTagUid
+                            ? i18n.t('nfc.row_programmed', { uid: item.nfcTagUid })
                             : item.nfcTagUid
-                              ? `Nur UID verknüpft (${item.nfcTagUid})`
-                              : 'Noch kein Sticker · Tippen zum Beschreiben'}
+                              ? i18n.t('nfc.row_uid_only', { uid: item.nfcTagUid })
+                              : i18n.t('nfc.row_unlinked')}
                         </div>
                       </div>
                       <span className="shrink-0 text-xs font-semibold text-blue-700 dark:text-blue-400">
-                        {isSelected ? 'Aktiv' : 'Beschreiben'}
+                        {isSelected ? i18n.t('nfc.action_active') : i18n.t('nfc.action_write')}
                       </span>
                     </button>
                   </li>
@@ -750,7 +745,7 @@ export function MobilePreviewPhone({
             setAddDialogMode('checklist');
             setShowAddDialog(true);
           }}
-          aria-label="Prüfpunkt hinzufügen"
+          aria-label={i18n.t('topbar.add_item_cd')}
           className="absolute bottom-20 right-5 z-10 flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-700 text-white shadow-md transition-transform duration-150 hover:bg-blue-800 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 dark:bg-blue-600 dark:hover:bg-blue-500"
         >
           <Plus className="h-6 w-6" />
@@ -775,7 +770,7 @@ export function MobilePreviewPhone({
           }`}
         >
           <ListChecks className="h-5 w-5" aria-hidden="true" />
-          <span>Checkliste</span>
+          <span>{i18n.t('nav.checklist')}</span>
         </button>
 
         <button
@@ -788,7 +783,7 @@ export function MobilePreviewPhone({
           }`}
         >
           <Nfc className="h-5 w-5" aria-hidden="true" />
-          <span>NFC-Tags</span>
+          <span>{i18n.t('nav.nfc_tags')}</span>
         </button>
       </nav>
 
@@ -811,18 +806,18 @@ export function MobilePreviewPhone({
           >
             <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-50">
               {addDialogMode === 'nfc'
-                ? `Neuer NFC-Punkt (${activeHome.name})`
-                : `Neuer Punkt (${activeHome.name})`}
+                ? i18n.t('dialog.add_nfc_item_title', { home: activeHome.name })
+                : i18n.t('dialog.add_item_title', { home: activeHome.name })}
             </h3>
             <label className="mt-4 block text-xs font-medium text-slate-600 dark:text-slate-400">
-              Bezeichnung
+              {i18n.t('dialog.item_label')}
             </label>
             <input
               ref={addInputRef}
               type="text"
               value={newItemTitle}
               onChange={(e) => setNewItemTitle(e.target.value)}
-              placeholder="z. B. Kaffeemaschine aus"
+              placeholder={i18n.t('dialog.item_placeholder')}
               className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
             />
             <div className="mt-5 flex justify-end gap-2">
@@ -831,14 +826,16 @@ export function MobilePreviewPhone({
                 onClick={() => setShowAddDialog(false)}
                 className="min-h-[40px] rounded-lg px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
               >
-                Abbrechen
+                {i18n.t('dialog.cancel')}
               </button>
               <button
                 type="submit"
                 disabled={!newItemTitle.trim()}
                 className="min-h-[40px] rounded-lg bg-blue-700 px-4 py-2 text-sm font-medium text-white hover:bg-blue-800 disabled:opacity-50 dark:bg-blue-600 dark:hover:bg-blue-500"
               >
-                {addDialogMode === 'nfc' ? 'Anlegen & beschreiben' : 'Hinzufügen'}
+                {addDialogMode === 'nfc'
+                  ? i18n.t('dialog.add_nfc_item_confirm')
+                  : i18n.t('dialog.add_item_confirm')}
               </button>
             </div>
           </form>
@@ -859,10 +856,10 @@ export function MobilePreviewPhone({
             className="w-full max-w-sm rounded-3xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-700 dark:bg-slate-900"
           >
             <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-50">
-              Prüfpunkt umbenennen
+              {i18n.t('dialog.rename_item_title')}
             </h3>
             <label className="mt-4 block text-xs font-medium text-slate-600 dark:text-slate-400">
-              Neuer Name
+              {i18n.t('dialog.rename_item_label')}
             </label>
             <input
               ref={renameInputRef}
@@ -877,14 +874,14 @@ export function MobilePreviewPhone({
                 onClick={() => setRenameTarget(null)}
                 className="min-h-[40px] rounded-lg px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
               >
-                Abbrechen
+                {i18n.t('dialog.cancel')}
               </button>
               <button
                 type="submit"
                 disabled={!renameValue.trim()}
                 className="min-h-[40px] rounded-lg bg-blue-700 px-4 py-2 text-sm font-medium text-white hover:bg-blue-800 disabled:opacity-50 dark:bg-blue-600 dark:hover:bg-blue-500"
               >
-                Speichern
+                {i18n.t('dialog.save')}
               </button>
             </div>
           </form>
@@ -908,22 +905,21 @@ export function MobilePreviewPhone({
               </span>
             </div>
             <h3 className="mt-2 text-lg font-semibold text-slate-900 dark:text-slate-50">
-              Neuen NFC-Check benennen
+              {i18n.t('dialog.new_nfc_title')}
             </h3>
             <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-              Sticker erkannt und in „{activeHome.name}“ sofort abgehakt. Gib jetzt einen Namen
-              ein.
+              {i18n.t('dialog.new_nfc_body_home', { home: activeHome.name })}
             </p>
             <input
               ref={nfcInputRef}
               type="text"
               value={nfcDialogValue}
               onChange={(e) => setNfcDialogValue(e.target.value)}
-              placeholder="z. B. Balkontür"
+              placeholder={i18n.t('dialog.new_nfc_placeholder')}
               className="mt-3.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
             />
             <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">
-              Bei Abbruch bleibt der Eintrag als „{pendingNewNfcItem.title}“ gespeichert.
+              {i18n.t('dialog.new_nfc_fallback_hint', { title: pendingNewNfcItem.title })}
             </p>
             <div className="mt-5 flex justify-end gap-2">
               <button
@@ -931,13 +927,13 @@ export function MobilePreviewPhone({
                 onClick={onDismissNewNfcDialog}
                 className="min-h-[40px] rounded-lg px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
               >
-                Abbrechen
+                {i18n.t('dialog.later')}
               </button>
               <button
                 type="submit"
                 className="min-h-[40px] rounded-lg bg-blue-700 px-4 py-2 text-sm font-medium text-white hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
               >
-                Speichern
+                {i18n.t('dialog.save')}
               </button>
             </div>
           </form>
@@ -961,12 +957,12 @@ export function MobilePreviewPhone({
 
             <div className="flex items-center justify-between gap-3 pb-3">
               <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-50">
-                Einstellungen
+                {i18n.t('settings.title')}
               </h3>
               <button
                 type="button"
                 onClick={() => setShowSettingsSheet(false)}
-                aria-label="Einstellungen schließen"
+                aria-label={i18n.t('settings.close_cd')}
                 className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
               >
                 <X className="h-5 w-5" />
@@ -978,11 +974,10 @@ export function MobilePreviewPhone({
               <div className="space-y-3">
                 <div>
                   <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                    Meine Zuhause &amp; Heim-WLANs
+                    {i18n.t('settings.homes_title')}
                   </div>
                   <p className="mt-0.5 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-                    Hinterlege pro Zuhause ein oder mehrere WLANs. Beim Verbinden wechselt
-                    LeavingCheck automatisch dorthin.
+                    {i18n.t('settings.homes_desc')}
                   </p>
                 </div>
 
@@ -1020,15 +1015,17 @@ export function MobilePreviewPhone({
                       </div>
                       <div className="text-[11px] text-slate-500 dark:text-slate-400">
                         {editingHome.wifiSsids.length > 0
-                          ? `WLANs: ${editingHome.wifiSsids.join(' · ')}`
-                          : 'Noch kein Heim-WLAN hinterlegt'}
+                          ? i18n.t('settings.wifi_list_prefix', {
+                              list: editingHome.wifiSsids.join(' · '),
+                            })
+                          : i18n.t('settings.no_wifi_saved')}
                       </div>
                     </div>
                     {homes.length > 1 && (
                       <button
                         type="button"
                         onClick={() => onDeleteHome(editingHome.id)}
-                        aria-label={`Zuhause ${editingHome.name} löschen`}
+                        aria-label={i18n.t('settings.delete_home_cd')}
                         className="flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
                       >
                         <Trash2 className="h-4 w-4" />
@@ -1043,7 +1040,7 @@ export function MobilePreviewPhone({
                           key={ssid}
                           type="button"
                           onClick={() => onRemoveWifiSsidFromHome(editingHome.id, ssid)}
-                          title={`WLAN „${ssid}“ entfernen`}
+                          title={i18n.t('settings.remove_wifi_cd')}
                           className="inline-flex min-h-[30px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:border-red-300 hover:text-red-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-red-800 dark:hover:text-red-400"
                         >
                           <Wifi className="h-3 w-3 text-blue-700 dark:text-blue-400" />
@@ -1058,7 +1055,7 @@ export function MobilePreviewPhone({
                     type="text"
                     value={ssidInput}
                     onChange={(e) => setSsidInput(e.target.value)}
-                    placeholder={`WLAN für „${editingHome.name}“ (SSID)`}
+                    placeholder={i18n.t('settings.wifi_input_label', { home: editingHome.name })}
                     className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                   />
 
@@ -1069,7 +1066,7 @@ export function MobilePreviewPhone({
                       className="flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                     >
                       <LocateFixed className="h-3.5 w-3.5 text-blue-700 dark:text-blue-400" />
-                      <span>Aktuelles</span>
+                      <span>{i18n.t('settings.wifi_current_btn')}</span>
                     </button>
                     <button
                       type="button"
@@ -1082,7 +1079,7 @@ export function MobilePreviewPhone({
                       }}
                       className="min-h-[38px] flex-1 rounded-xl bg-blue-700 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-blue-800 disabled:opacity-50 dark:bg-blue-600 dark:hover:bg-blue-500"
                     >
-                      WLAN speichern
+                      {i18n.t('settings.wifi_save_btn')}
                     </button>
                   </div>
                 </div>
@@ -1090,13 +1087,13 @@ export function MobilePreviewPhone({
                 {/* Add New Home Form */}
                 <div className="space-y-2 rounded-2xl border border-slate-200 p-3.5 dark:border-slate-800">
                   <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-                    Neues Zuhause anlegen
+                    {i18n.t('settings.new_home_title')}
                   </div>
                   <input
                     type="text"
                     value={newHomeName}
                     onChange={(e) => setNewHomeName(e.target.value)}
-                    placeholder="Name, z. B. Bei Eltern oder Büro"
+                    placeholder={i18n.t('settings.new_home_name_label')}
                     className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                   />
                   <div className="flex gap-2">
@@ -1104,14 +1101,14 @@ export function MobilePreviewPhone({
                       type="text"
                       value={newHomeWifi}
                       onChange={(e) => setNewHomeWifi(e.target.value)}
-                      placeholder="Heim-WLAN (optional)"
+                      placeholder={i18n.t('settings.new_home_wifi_label')}
                       className="min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                     />
                     <button
                       type="button"
                       onClick={() => handleUseCurrentWifi('newHome')}
-                      title="Aktuelles WLAN übernehmen"
-                      aria-label="Aktuelles WLAN übernehmen"
+                      title={i18n.t('settings.use_current_wifi_cd')}
+                      aria-label={i18n.t('settings.use_current_wifi_cd')}
                       className="flex min-h-[36px] min-w-[36px] items-center justify-center rounded-xl border border-slate-300 bg-slate-50 text-blue-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-blue-400"
                     >
                       <LocateFixed className="h-4 w-4" />
@@ -1124,7 +1121,7 @@ export function MobilePreviewPhone({
                       onChange={(e) => setNewHomeAddStarters(e.target.checked)}
                       className="h-4 w-4 rounded border-slate-300 text-blue-700"
                     />
-                    <span>Standard-Prüfpunkte mit anlegen</span>
+                    <span>{i18n.t('settings.add_starter_items')}</span>
                   </label>
                   <button
                     type="button"
@@ -1139,7 +1136,7 @@ export function MobilePreviewPhone({
                     className="flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3 py-2 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-40 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white"
                   >
                     <Plus className="h-3.5 w-3.5" />
-                    <span>Zuhause hinzufügen</span>
+                    <span>{i18n.t('settings.add_home_btn')}</span>
                   </button>
                 </div>
 
@@ -1151,8 +1148,8 @@ export function MobilePreviewPhone({
               {/* 2. Per-Home Wi-Fi Return Reset with Grace Period */}
               <div className="space-y-3 pt-4">
                 <ToggleSettingRow
-                  label="Reset bei Rückkehr ins Heim-WLAN"
-                  description="Setzt nach Abwesenheit jeweils nur das Zuhause zurück, in dessen WLAN du zurückkehrst – niemals unterwegs."
+                  label={i18n.t('settings.wifi_reset_title')}
+                  description={i18n.t('settings.wifi_reset_desc')}
                   checked={settings.homeWifiResetEnabled}
                   onChange={onToggleHomeWifiReset}
                 />
@@ -1161,11 +1158,10 @@ export function MobilePreviewPhone({
                   <div className="space-y-2 pt-1">
                     <div>
                       <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-                        Mindest-Abwesenheitszeit (Karenzzeit)
+                        {i18n.t('settings.grace_period_title')}
                       </div>
                       <p className="mt-0.5 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
-                        Verhindert einen Reset bei Rückkehr, wenn du nur kurz den Müll rausgebracht
-                        hast.
+                        {i18n.t('settings.grace_period_desc')}
                       </p>
                     </div>
 
@@ -1173,7 +1169,11 @@ export function MobilePreviewPhone({
                       {MIN_AWAY_PRESETS.map((minutes) => {
                         const active = settings.minAwayMinutesForReset === minutes;
                         const label =
-                          minutes === 0 ? 'Sofort' : minutes === 60 ? '1 Std.' : `${minutes} Min.`;
+                          minutes === 0
+                            ? i18n.t('settings.grace_immediate')
+                            : minutes === 60
+                              ? i18n.t('settings.grace_hour')
+                              : i18n.t('settings.grace_minutes', { minutes });
                         return (
                           <button
                             key={minutes}
@@ -1197,8 +1197,8 @@ export function MobilePreviewPhone({
               {/* 3. Daily Fixed Time Reset */}
               <div className="space-y-3 pt-4">
                 <ToggleSettingRow
-                  label="Täglicher Reset zur festen Uhrzeit"
-                  description="Setzt alle Zuhause einmal täglich ab der eingestellten Uhrzeit automatisch zurück – unabhängig vom WLAN."
+                  label={i18n.t('settings.daily_reset_title')}
+                  description={i18n.t('settings.daily_reset_desc')}
                   checked={settings.dailyTimeResetEnabled}
                   onChange={(enabled) => onUpdateDailyTimeReset(enabled)}
                 />
@@ -1209,7 +1209,7 @@ export function MobilePreviewPhone({
                       htmlFor="daily-reset-time"
                       className="text-xs font-medium text-slate-700 dark:text-slate-300"
                     >
-                      Uhrzeit für Reset
+                      {i18n.t('settings.daily_time_label')}
                     </label>
                     <input
                       id="daily-reset-time"
@@ -1230,19 +1230,19 @@ export function MobilePreviewPhone({
               <div className="space-y-2.5 pt-4">
                 <div>
                   <div className="text-sm font-medium text-slate-900 dark:text-slate-100">
-                    Erscheinungsbild (Dark Mode)
+                    {i18n.t('settings.theme_title')}
                   </div>
                   <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                    Wechselt zwischen dem Systemdesign, hellem oder dunklem Modus.
+                    {i18n.t('settings.theme_desc')}
                   </p>
                 </div>
 
                 <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
                   {(
                     [
-                      { id: 'system', label: 'System' },
-                      { id: 'light', label: 'Hell' },
-                      { id: 'dark', label: 'Dunkel' },
+                      { id: 'system', label: i18n.t('settings.theme_system') },
+                      { id: 'light', label: i18n.t('settings.theme_light') },
+                      { id: 'dark', label: i18n.t('settings.theme_dark') },
                     ] as { id: AppThemeMode; label: string }[]
                   ).map((option) => {
                     const active = settings.themeMode === option.id;
@@ -1264,25 +1264,63 @@ export function MobilePreviewPhone({
                 </div>
               </div>
 
-              {/* 5. Short In-App Guide & Tutorial Replay */}
+              {/* 5. Language Switcher (System + all locales/*.json) */}
+              <div className="space-y-2.5 pt-4">
+                <div>
+                  <div className="text-sm font-medium text-slate-900 dark:text-slate-100">
+                    {i18n.t('settings.language_title')}
+                  </div>
+                  <p className="mt-0.5 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+                    {i18n.t('settings.language_desc')}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => onSelectLanguage(LANGUAGE_SYSTEM)}
+                    className={`min-h-[40px] whitespace-nowrap rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors ${
+                      settings.languageCode === LANGUAGE_SYSTEM
+                        ? 'border-blue-700 bg-blue-50 text-blue-900 dark:border-blue-500 dark:bg-blue-950/60 dark:text-blue-100'
+                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300'
+                    }`}
+                  >
+                    {i18n.t('settings.language_system', { language: i18n.systemLanguageName })}
+                  </button>
+
+                  {i18n.availableLanguages.map((lang) => {
+                    const active = settings.languageCode === lang.code;
+                    return (
+                      <button
+                        key={lang.code}
+                        type="button"
+                        onClick={() => onSelectLanguage(lang.code)}
+                        className={`min-h-[40px] whitespace-nowrap rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors ${
+                          active
+                            ? 'border-blue-700 bg-blue-50 text-blue-900 dark:border-blue-500 dark:bg-blue-950/60 dark:text-blue-100'
+                            : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300'
+                        }`}
+                      >
+                        {lang.nativeName}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 6. Short In-App Guide & Tutorial Replay */}
               <div className="space-y-2.5 pt-4">
                 <div className="flex items-center gap-1.5 text-sm font-medium text-slate-900 dark:text-slate-100">
                   <BookOpen className="h-4 w-4 text-slate-500" aria-hidden="true" />
-                  <span>Kurzanleitung</span>
+                  <span>{i18n.t('settings.guide_title')}</span>
                 </div>
                 <ul className="space-y-1 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
-                  <li>
-                    • Lege mehrere Zuhause (z. B. Mein Zuhause &amp; Bei Freundin) mit eigenen
-                    Heim-WLANs an.
-                  </li>
-                  <li>
-                    • NFC-Tags speichern Prüfpunkt-Name, Zuhause-Kennung und App-Start (AAR) –
-                    beide Handys nutzen dieselben Sticker offline.
-                  </li>
-                  <li>
-                    • Jeder WLAN-Reset setzt nur das jeweilige Zuhause zurück und erhält den
-                    letzten Prüfzeitpunkt.
-                  </li>
+                  {i18n
+                    .t('settings.guide_bullets')
+                    .split('\n')
+                    .map((line, index) => (
+                      <li key={index}>{line}</li>
+                    ))}
                 </ul>
                 <button
                   type="button"
@@ -1293,32 +1331,29 @@ export function MobilePreviewPhone({
                   className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-800 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800"
                 >
                   <BookOpen className="h-3.5 w-3.5 text-blue-700 dark:text-blue-400" />
-                  <span>Tutorial erneut anzeigen (5 Schritte)</span>
+                  <span>{i18n.t('settings.replay_tutorial_btn')}</span>
                 </button>
               </div>
 
-              {/* 6. App-Updates (GitHub Releases) */}
+              {/* 7. App-Updates (GitHub Releases) */}
               <div className="space-y-3 pt-4">
                 <div>
                   <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                    App-Updates (GitHub Releases)
+                    {i18n.t('settings.updates_title')}
                   </div>
                   <p className="mt-0.5 text-xs text-slate-500 tabular-nums dark:text-slate-400">
-                    Installierte Version: v{installedAppVersion} ·{' '}
-                    {settings.lastUpdateCheckTimestamp
-                      ? `Zuletzt geprüft: ${new Date(
-                          settings.lastUpdateCheckTimestamp
-                        ).toLocaleTimeString('de-DE', {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })} Uhr`
-                      : 'Noch nicht geprüft'}
+                    {i18n.t('settings.updates_installed_version', {
+                      version: installedAppVersion,
+                      lastCheck: settings.lastUpdateCheckTimestamp
+                        ? i18n.formatUpdateCheckTime(settings.lastUpdateCheckTimestamp)
+                        : i18n.t('settings.updates_never_checked'),
+                    })}
                   </p>
                 </div>
 
                 <ToggleSettingRow
-                  label="Automatisch nach Updates suchen"
-                  description="Prüft beim App-Start max. 1× täglich auf GitHub. Nicht mehr benötigte APKs werden automatisch aus dem Cache gelöscht."
+                  label={i18n.t('settings.updates_auto_title')}
+                  description={i18n.t('settings.updates_auto_desc')}
                   checked={settings.autoUpdateCheckEnabled}
                   onChange={onToggleAutoUpdateCheck}
                 />
@@ -1326,20 +1361,24 @@ export function MobilePreviewPhone({
                 {updateState.status === 'checking' && (
                   <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
                     <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-700 dark:text-blue-400" />
-                    <span>Suche nach neuem GitHub-Release …</span>
+                    <span>{i18n.t('settings.updates_checking')}</span>
                   </div>
                 )}
 
                 {updateState.status === 'upToDate' && (
                   <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
-                    ✓ LeavingCheck v{updateState.currentVersion} ist auf dem neuesten Stand.
+                    {i18n.t('settings.updates_up_to_date', {
+                      version: updateState.currentVersion,
+                    })}
                   </p>
                 )}
 
                 {updateState.status === 'available' && (
                   <div className="space-y-2 rounded-2xl border border-blue-200 bg-blue-50/70 p-3 dark:border-blue-800 dark:bg-blue-950/40">
                     <div className="text-xs font-semibold text-blue-950 dark:text-blue-100">
-                      Neue Version v{updateState.release.versionName} verfügbar
+                      {i18n.t('settings.updates_available_title', {
+                        version: updateState.release.versionName,
+                      })}
                     </div>
                     <p className="text-[11px] leading-relaxed text-blue-900/80 dark:text-blue-200/80">
                       {updateState.release.releaseNotes}
@@ -1351,7 +1390,7 @@ export function MobilePreviewPhone({
                         className="flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-blue-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
                       >
                         <Download className="h-3.5 w-3.5" />
-                        <span>APK laden</span>
+                        <span>{i18n.t('settings.updates_download_apk_btn')}</span>
                       </button>
                       <a
                         href={updateState.release.htmlUrl}
@@ -1359,7 +1398,7 @@ export function MobilePreviewPhone({
                         rel="noopener noreferrer"
                         className="flex min-h-[38px] items-center justify-center rounded-xl border border-blue-300 bg-white px-3 py-1.5 text-xs font-medium text-blue-900 hover:bg-blue-50 dark:border-blue-700 dark:bg-slate-900 dark:text-blue-100"
                       >
-                        GitHub
+                        {i18n.t('settings.updates_github_btn')}
                       </a>
                     </div>
                   </div>
@@ -1368,8 +1407,11 @@ export function MobilePreviewPhone({
                 {updateState.status === 'downloading' && (
                   <div className="space-y-2">
                     <div className="text-xs text-slate-700 tabular-nums dark:text-slate-300">
-                      Lade v{updateState.release.versionName}: {updateState.progressPercent} % ·{' '}
-                      {formatMb(updateState.downloadedBytes)} / {formatMb(updateState.totalBytes)}
+                      {i18n.t('settings.updates_downloading', {
+                        version: updateState.release.versionName,
+                        percent: `${updateState.progressPercent} %`,
+                        size: `${formatMb(updateState.downloadedBytes)} / ${formatMb(updateState.totalBytes)}`,
+                      })}
                     </div>
                     <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
                       <div
@@ -1382,7 +1424,7 @@ export function MobilePreviewPhone({
                       onClick={onCancelUpdateDownload}
                       className="flex min-h-[38px] w-full items-center justify-center rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                     >
-                      Download abbrechen
+                      {i18n.t('settings.updates_cancel_download')}
                     </button>
                   </div>
                 )}
@@ -1394,7 +1436,11 @@ export function MobilePreviewPhone({
                     className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl bg-blue-700 px-3.5 py-2 text-xs font-medium text-white hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
                   >
                     <Download className="h-3.5 w-3.5" />
-                    <span>Update v{updateState.release.versionName} installieren</span>
+                    <span>
+                      {i18n.t('settings.updates_install_version', {
+                        version: updateState.release.versionName,
+                      })}
+                    </span>
                   </button>
                 )}
 
@@ -1409,12 +1455,12 @@ export function MobilePreviewPhone({
                     className="flex min-h-[40px] w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800"
                   >
                     <RefreshCw className="h-3.5 w-3.5 text-blue-700 dark:text-blue-400" />
-                    <span>Nach Updates suchen</span>
+                    <span>{i18n.t('settings.updates_check_btn')}</span>
                   </button>
                 )}
               </div>
 
-              {/* 7. GitHub Link */}
+              {/* 8. GitHub Link */}
               <div className="space-y-2 pt-4">
                 <a
                   href={GITHUB_URL}
@@ -1433,10 +1479,10 @@ export function MobilePreviewPhone({
 
       {/* Modal: Compact 5-Step Onboarding Tutorial (only triggered via button in Web preview; auto-opens on first launch in Android app) */}
       {showTutorial && (() => {
-        const currentStep = TUTORIAL_STEPS[tutorialStepIndex];
+        const currentStep = TUTORIAL_STEP_DEFS[tutorialStepIndex];
         const StepIcon = currentStep.icon;
         const isFirstStep = tutorialStepIndex === 0;
-        const isLastStep = tutorialStepIndex === TUTORIAL_STEPS.length - 1;
+        const isLastStep = tutorialStepIndex === TUTORIAL_STEP_DEFS.length - 1;
 
         return (
           <div
@@ -1453,14 +1499,17 @@ export function MobilePreviewPhone({
               {/* Header: Step counter + always-available Skip */}
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-medium text-slate-500 tabular-nums dark:text-slate-400">
-                  Schritt {tutorialStepIndex + 1} von {TUTORIAL_STEPS.length}
+                  {i18n.t('tutorial.step_counter', {
+                    step: tutorialStepIndex + 1,
+                    steps: TUTORIAL_STEP_DEFS.length,
+                  })}
                 </span>
                 <button
                   type="button"
                   onClick={onCloseTutorial}
                   className="min-h-[36px] rounded-lg px-2.5 py-1 text-xs font-medium text-blue-700 transition-colors hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-950/50"
                 >
-                  Überspringen
+                  {i18n.t('tutorial.skip')}
                 </button>
               </div>
 
@@ -1474,19 +1523,19 @@ export function MobilePreviewPhone({
                   id="tutorial-modal-title"
                   className="text-lg font-semibold leading-snug text-slate-900 dark:text-slate-50"
                 >
-                  {currentStep.title}
+                  {i18n.t(currentStep.titleKey)}
                 </h3>
 
                 <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-                  {currentStep.description}
+                  {i18n.t(currentStep.descKey)}
                 </p>
               </div>
 
               {/* 5-segment progress indicator */}
               <div className="mt-6 flex items-center gap-1.5" aria-hidden="true">
-                {TUTORIAL_STEPS.map((step, index) => (
+                {TUTORIAL_STEP_DEFS.map((step, index) => (
                   <div
-                    key={step.title}
+                    key={step.titleKey}
                     className={`h-1 flex-1 rounded-full transition-colors duration-200 ${
                       index <= tutorialStepIndex
                         ? 'bg-blue-700 dark:bg-blue-500'
@@ -1496,7 +1545,7 @@ export function MobilePreviewPhone({
                 ))}
               </div>
 
-              {/* Action row: Zurück + Weiter / Los geht’s */}
+              {/* Action row: Back + Next / Get started */}
               <div className="mt-5 flex items-center justify-between gap-2">
                 {!isFirstStep ? (
                   <button
@@ -1504,7 +1553,7 @@ export function MobilePreviewPhone({
                     onClick={() => setTutorialStepIndex((prev) => Math.max(0, prev - 1))}
                     className="min-h-[40px] rounded-xl px-3.5 py-2 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
                   >
-                    Zurück
+                    {i18n.t('tutorial.back')}
                   </button>
                 ) : (
                   <span />
@@ -1517,13 +1566,13 @@ export function MobilePreviewPhone({
                       onCloseTutorial();
                     } else {
                       setTutorialStepIndex((prev) =>
-                        Math.min(TUTORIAL_STEPS.length - 1, prev + 1)
+                        Math.min(TUTORIAL_STEP_DEFS.length - 1, prev + 1)
                       );
                     }
                   }}
                   className="min-h-[40px] rounded-full bg-blue-700 px-5 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
                 >
-                  {isLastStep ? 'Los geht’s' : 'Weiter'}
+                  {isLastStep ? i18n.t('tutorial.done') : i18n.t('tutorial.next')}
                 </button>
               </div>
             </div>

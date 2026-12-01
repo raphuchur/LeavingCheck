@@ -27,9 +27,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.leavingcheck.app.i18n.LocalAppStrings
 import com.leavingcheck.app.update.AppUpdateStatus
 import com.leavingcheck.app.update.ReleaseUpdateInfo
-import java.util.Locale
 
 @Composable
 fun UpdateBannerCard(
@@ -40,6 +40,7 @@ fun UpdateBannerCard(
     onDismissBanner: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalAppStrings.current
     val release = when (updateStatus) {
         is AppUpdateStatus.UpdateAvailable -> updateStatus.release
         is AppUpdateStatus.Downloading -> updateStatus.release
@@ -79,9 +80,18 @@ fun UpdateBannerCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = when (updateStatus) {
-                            is AppUpdateStatus.Downloading -> "Lade Update v${release.versionName} …"
-                            is AppUpdateStatus.ReadyToInstall -> "Update v${release.versionName} bereit"
-                            else -> "Update v${release.versionName} verfügbar"
+                            is AppUpdateStatus.Downloading -> strings.format(
+                                "update.banner_downloading_title",
+                                "version" to release.versionName
+                            )
+                            is AppUpdateStatus.ReadyToInstall -> strings.format(
+                                "update.banner_ready_title",
+                                "version" to release.versionName
+                            )
+                            else -> strings.format(
+                                "update.banner_available_title",
+                                "version" to release.versionName
+                            )
                         },
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
@@ -92,26 +102,27 @@ fun UpdateBannerCard(
 
                     val subtitle = when (updateStatus) {
                         is AppUpdateStatus.Downloading -> {
-                            val pctText = updateStatus.progressPercent?.let { "$it %" } ?: "Lädt …"
+                            val pctText = updateStatus.progressPercent?.let { "$it %" }
+                                ?: strings["settings.updates_downloading_fallback"]
                             val sizeText = if (updateStatus.totalBytes > 0L) {
-                                "${formatBytesMb(updateStatus.downloadedBytes)} / ${formatBytesMb(updateStatus.totalBytes)}"
+                                "${strings.formatBytesMb(updateStatus.downloadedBytes)} / ${strings.formatBytesMb(updateStatus.totalBytes)}"
                             } else {
-                                formatBytesMb(updateStatus.downloadedBytes)
+                                strings.formatBytesMb(updateStatus.downloadedBytes)
                             }
                             "$pctText · $sizeText"
                         }
 
                         is AppUpdateStatus.ReadyToInstall -> {
                             if (updateStatus.needsInstallPermission) {
-                                "Bitte einmalig „Unbekannte Apps installieren“ erlauben, dann installieren."
+                                strings["update.banner_needs_permission"]
                             } else {
-                                "APK heruntergeladen – nach der Installation wird die Datei automatisch gelöscht."
+                                strings["update.banner_ready_desc"]
                             }
                         }
 
                         else -> {
                             val sizeSuffix = if (release.apkSizeBytes > 0L) {
-                                " (${formatBytesMb(release.apkSizeBytes)})"
+                                " (${strings.formatBytesMb(release.apkSizeBytes)})"
                             } else {
                                 ""
                             }
@@ -135,7 +146,7 @@ fun UpdateBannerCard(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
-                            contentDescription = "Update-Hinweis ausblenden",
+                            contentDescription = strings["update.banner_dismiss_cd"],
                             tint = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.size(18.dp)
                         )
@@ -167,13 +178,13 @@ fun UpdateBannerCard(
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp)
                             )
-                            Text("  Laden & installieren")
+                            Text("  ${strings["update.banner_download_install"]}")
                         }
                     }
 
                     is AppUpdateStatus.Downloading -> {
                         OutlinedButton(onClick = onCancelDownload) {
-                            Text("Abbrechen")
+                            Text(strings["dialog.cancel"])
                         }
                     }
 
@@ -186,9 +197,9 @@ fun UpdateBannerCard(
                             )
                             Text(
                                 if (updateStatus.needsInstallPermission) {
-                                    "  Freigabe öffnen"
+                                    "  ${strings["update.banner_open_permission"]}"
                                 } else {
-                                    "  Jetzt installieren"
+                                    "  ${strings["update.banner_install_now"]}"
                                 }
                             )
                         }
@@ -199,10 +210,4 @@ fun UpdateBannerCard(
             }
         }
     }
-}
-
-internal fun formatBytesMb(bytes: Long): String {
-    if (bytes <= 0L) return "0 MB"
-    val mb = bytes / (1024.0 * 1024.0)
-    return String.format(Locale.GERMANY, "%.1f MB", mb)
 }

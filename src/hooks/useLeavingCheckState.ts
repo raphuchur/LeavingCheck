@@ -11,6 +11,7 @@ import {
   SharedNfcTagPayload,
   WifiPermissionState,
 } from '../types/leavingCheck';
+import { AppTranslator, createTranslator, LANGUAGE_SYSTEM } from '../utils/i18n';
 
 const STORAGE_KEY_HOMES = 'leavingcheck_homes_v1';
 const STORAGE_KEY_ITEMS = 'leavingcheck_items_v2';
@@ -112,6 +113,7 @@ const DEFAULT_SETTINGS: AppSettingsState = {
   lastDailyResetDate: null,
   lastAutoResetTimestamp: null,
   themeMode: 'system',
+  languageCode: LANGUAGE_SYSTEM,
   autoUpdateCheckEnabled: true,
   lastUpdateCheckTimestamp: null,
   dismissedUpdateVersion: null,
@@ -208,8 +210,7 @@ function loadInitialSettings(homes: HomeProfile[]): AppSettingsState {
   return { ...DEFAULT_SETTINGS, activeHomeId: fallbackId };
 }
 
-function getNextAutoNfcIndex(items: CheckItem[]): number {
-  const prefix = 'NFC-Check #';
+function getNextAutoNfcIndex(items: CheckItem[], prefix: string): number {
   let max = 0;
   for (const item of items) {
     if (item.title.startsWith(prefix)) {
@@ -289,17 +290,24 @@ export function useLeavingCheckState() {
   const [updateState, setUpdateState] = useState<AppUpdateState>({ status: 'idle' });
   const [cachedApkBytes, setCachedApkBytes] = useState<number>(0);
 
+  const i18n = useMemo(
+    () => createTranslator(settings.languageCode),
+    [settings.languageCode]
+  );
+
   const snackbarTimerRef = useRef<number | null>(null);
   const downloadIntervalRef = useRef<number | null>(null);
   const homesRef = useRef<HomeProfile[]>(homes);
   const itemsRef = useRef<CheckItem[]>(allItems);
   const settingsRef = useRef<AppSettingsState>(settings);
   const nfcWriteStateRef = useRef<NfcWriteState>(nfcWriteState);
+  const i18nRef = useRef<AppTranslator>(i18n);
 
   homesRef.current = homes;
   itemsRef.current = allItems;
   settingsRef.current = settings;
   nfcWriteStateRef.current = nfcWriteState;
+  i18nRef.current = i18n;
 
   const activeHome = useMemo(
     () => homes.find((h) => h.id === settings.activeHomeId) ?? homes[0],
@@ -402,11 +410,12 @@ export function useLeavingCheckState() {
       ]);
 
       if (addStarterItems) {
+        const tr = i18nRef.current;
         const starter: CheckItem[] = [
-          'Herd aus',
-          'Fenster geschlossen',
-          'Wohnungstür abgeschlossen',
-          'Schlüssel & Geldbörse',
+          tr.t('defaults.starter_1'),
+          tr.t('defaults.starter_2'),
+          tr.t('defaults.starter_3'),
+          tr.t('defaults.starter_4'),
         ].map((title) => ({
           id: createId(),
           homeId: created.id,
@@ -420,7 +429,7 @@ export function useLeavingCheckState() {
 
       setSettings((prev) => ({ ...prev, activeHomeId: created.id }));
       setNfcWriteState({ status: 'idle' });
-      showSnackbar(`Zuhause „${cleanName}“ angelegt`);
+      showSnackbar(i18nRef.current.t('snackbar.home_added', { home: cleanName }));
       appendLog(
         'wifi',
         cleanSsid
@@ -435,7 +444,7 @@ export function useLeavingCheckState() {
     (homeId: string) => {
       const currentHomes = homesRef.current;
       if (currentHomes.length <= 1) {
-        showSnackbar('Mindestens ein Zuhause muss bestehen bleiben');
+        showSnackbar(i18nRef.current.t('snackbar.home_min_one'));
         return;
       }
       const target = currentHomes.find((h) => h.id === homeId);
@@ -448,7 +457,7 @@ export function useLeavingCheckState() {
         activeHomeId: prev.activeHomeId === homeId ? remaining[0].id : prev.activeHomeId,
       }));
       setNfcWriteState({ status: 'idle' });
-      showSnackbar(`Zuhause „${target.name}“ entfernt`);
+      showSnackbar(i18nRef.current.t('snackbar.home_deleted'));
       appendLog('wifi', `Zuhause „${target.name}“ und dessen Checkliste entfernt`);
     },
     [appendLog, showSnackbar]
@@ -477,7 +486,7 @@ export function useLeavingCheckState() {
           return { ...home, wifiSsids: filtered };
         })
       );
-      showSnackbar(`WLAN „${cleanSsid}“ für „${targetHome.name}“ gespeichert`);
+      showSnackbar(i18nRef.current.t('snackbar.wifi_saved', { ssid: cleanSsid }));
       appendLog('wifi', `Heim-WLAN „${cleanSsid}“ zu „${targetHome.name}“ hinzugefügt`);
     },
     [appendLog, showSnackbar]
@@ -499,7 +508,7 @@ export function useLeavingCheckState() {
           };
         })
       );
-      showSnackbar(`WLAN „${ssid}“ entfernt`);
+      showSnackbar(i18nRef.current.t('snackbar.wifi_removed', { ssid }));
       appendLog('wifi', `WLAN „${ssid}“ von „${targetHome.name}“ entfernt`);
     },
     [appendLog, showSnackbar]
@@ -571,7 +580,7 @@ export function useLeavingCheckState() {
           item.id === id ? { ...item, nfcTagUid: null, nfcTagProgrammed: false } : item
         )
       );
-      showSnackbar('NFC-Verknüpfung entfernt');
+      showSnackbar(i18nRef.current.t('snackbar.nfc_unlinked'));
       if (target) {
         appendLog('nfc', `NFC-Sticker von „${target.title}“ gelöst`);
       }
@@ -630,7 +639,7 @@ export function useLeavingCheckState() {
     setAllItems((prev) =>
       prev.map((item) => (item.homeId === home.id ? { ...item, isChecked: false } : item))
     );
-    showSnackbar(`Checkliste „${home.name}“ zurückgesetzt`);
+    showSnackbar(i18nRef.current.t('snackbar.checklist_reset', { home: home.name }));
     appendLog('reset', `Manueller Reset für „${home.name}“ (Zeitstempel erhalten)`);
   }, [appendLog, showSnackbar]);
 
@@ -674,7 +683,10 @@ export function useLeavingCheckState() {
           byteCount,
         });
         showSnackbar(
-          `✓ NFC-Sticker für „${writeState.itemTitle}“ (${targetHome.name}) beschrieben (${byteCount} Bytes)`
+          i18nRef.current.t('snackbar.nfc_written', {
+            title: writeState.itemTitle,
+            home: targetHome.name,
+          })
         );
         appendLog(
           'nfc',
@@ -743,7 +755,10 @@ export function useLeavingCheckState() {
             )
           );
           showSnackbar(
-            `App per AAR gestartet · ✓ ${existingInHome.title} (${targetHome.name}) per NFC bestätigt`
+            i18nRef.current.t('snackbar.nfc_checked', {
+              title: existingInHome.title,
+              homeSuffix: ` (${targetHome.name})`,
+            })
           );
           appendLog(
             'nfc',
@@ -762,8 +777,14 @@ export function useLeavingCheckState() {
           setAllItems((prev) => [...prev, created]);
           showSnackbar(
             createdHome
-              ? `✓ Neues Zuhause „${targetHome.name}“ & „${created.title}“ offline übernommen`
-              : `✓ „${created.title}“ (${targetHome.name}) vom Partner-Tag übernommen & abgehakt`
+              ? i18nRef.current.t('snackbar.nfc_shared_created_home', {
+                  home: targetHome.name,
+                  title: created.title,
+                })
+              : i18nRef.current.t('snackbar.nfc_shared_created_item', {
+                  title: created.title,
+                  home: targetHome.name,
+                })
           );
           appendLog(
             'nfc',
@@ -794,9 +815,13 @@ export function useLeavingCheckState() {
               : item
           )
         );
-        const prefix = options?.fromClosedApp ? 'App per AAR gestartet · ' : '';
         const homeTag = currentHomes.length > 1 ? ` (${targetHome.name})` : '';
-        showSnackbar(`${prefix}✓ ${existing.title}${homeTag} per NFC bestätigt`);
+        showSnackbar(
+          i18nRef.current.t('snackbar.nfc_checked', {
+            title: existing.title,
+            homeSuffix: homeTag,
+          })
+        );
         appendLog(
           'nfc',
           options?.fromClosedApp
@@ -806,13 +831,15 @@ export function useLeavingCheckState() {
       } else {
         const activeHomeObj =
           currentHomes.find((h) => h.id === currentActiveId) ?? currentHomes[0];
+        const autoPrefix = i18nRef.current.t('defaults.nfc_auto_prefix');
         const autoIndex = getNextAutoNfcIndex(
-          currentItems.filter((item) => item.homeId === activeHomeObj.id)
+          currentItems.filter((item) => item.homeId === activeHomeObj.id),
+          autoPrefix
         );
         const created: CheckItem = {
           id: createId(),
           homeId: activeHomeObj.id,
-          title: `NFC-Check #${autoIndex}`,
+          title: `${autoPrefix}${autoIndex}`,
           nfcTagUid: normalizedUid,
           isChecked: true,
           lastCheckedTimestamp: now,
@@ -840,10 +867,10 @@ export function useLeavingCheckState() {
         setAllItems((prev) =>
           prev.map((item) => (item.id === targetId ? { ...item, title: trimmed } : item))
         );
-        showSnackbar(`✓ ${trimmed} per NFC angelegt & bestätigt`);
+        showSnackbar(i18nRef.current.t('snackbar.nfc_created_named', { title: trimmed }));
         appendLog('nfc', `Neuer NFC-Check benannt: „${trimmed}“`);
       } else {
-        showSnackbar(`✓ ${fallbackTitle} per NFC angelegt`);
+        showSnackbar(i18nRef.current.t('snackbar.nfc_created_default', { title: fallbackTitle }));
       }
     },
     [appendLog, pendingNewNfcItem, showSnackbar]
@@ -853,7 +880,7 @@ export function useLeavingCheckState() {
     if (!pendingNewNfcItem) return;
     const fallbackTitle = pendingNewNfcItem.title;
     setPendingNewNfcItem(null);
-    showSnackbar(`✓ ${fallbackTitle} automatisch gespeichert`);
+    showSnackbar(i18nRef.current.t('snackbar.nfc_kept_default', { title: fallbackTitle }));
     appendLog('nfc', `Dialog abgebrochen → „${fallbackTitle}“ beibehalten`);
   }, [appendLog, pendingNewNfcItem, showSnackbar]);
 
@@ -898,6 +925,14 @@ export function useLeavingCheckState() {
   const setThemeMode = useCallback((mode: AppThemeMode) => {
     setSettings((prev) => ({ ...prev, themeMode: mode }));
   }, []);
+
+  const setLanguageCode = useCallback(
+    (languageCode: string) => {
+      setSettings((prev) => ({ ...prev, languageCode }));
+      appendLog('check', `Sprache gewechselt: ${languageCode}`);
+    },
+    [appendLog]
+  );
 
   const evaluateAutoResetRules = useCallback(
     (ssidToEvaluate: string | null, sourceLabel: string, nowMillis: number = Date.now()) => {
@@ -982,9 +1017,7 @@ export function useLeavingCheckState() {
 
       if (dailyResetTriggered) {
         setAllItems((prev) => prev.map((item) => ({ ...item, isChecked: false })));
-        showSnackbar(
-          `Täglicher Uhrzeit-Reset (${currentSettings.dailyResetTime} Uhr) – alle Zuhause zurückgesetzt`
-        );
+        showSnackbar(i18nRef.current.t('snackbar.daily_reset_done'));
         appendLog(
           'reset',
           `${sourceLabel}: Täglicher Uhrzeit-Reset (${currentSettings.dailyResetTime} Uhr) → alle Zuhause zurückgesetzt`
@@ -996,7 +1029,7 @@ export function useLeavingCheckState() {
         setAllItems((prev) =>
           prev.map((item) => (item.homeId === resetHomeId ? { ...item, isChecked: false } : item))
         );
-        showSnackbar(`Willkommen zurück in „${resetHomeName}“ – Checkliste zurückgesetzt`);
+        showSnackbar(i18nRef.current.t('snackbar.wifi_return_reset', { home: resetHomeName }));
         appendLog(
           'reset',
           `${sourceLabel}: Rückkehr ins WLAN „${effectiveSsid}“ → nur „${resetHomeName}“ zurückgesetzt`
@@ -1010,7 +1043,7 @@ export function useLeavingCheckState() {
       }
 
       if (switchedHomeName) {
-        showSnackbar(`Per WLAN gewechselt zu „${switchedHomeName}“`);
+        showSnackbar(i18nRef.current.t('snackbar.wifi_switched_home', { home: switchedHomeName }));
         appendLog(
           'wifi',
           `${sourceLabel}: WLAN „${effectiveSsid}“ erkannt → automatisch zu „${switchedHomeName}“ gewechselt`
@@ -1287,7 +1320,7 @@ export function useLeavingCheckState() {
     setCachedApkBytes(0);
     setSettings((prev) => ({ ...prev, lastUpdateCheckTimestamp: Date.now() }));
     setUpdateState({ status: 'upToDate', currentVersion: installedAppVersion });
-    showSnackbar(`LeavingCheck v${installedAppVersion} ist aktuell`);
+    showSnackbar(i18nRef.current.t('snackbar.update_up_to_date', { version: installedAppVersion }));
     appendLog('update', `Update-Check: v${installedAppVersion} aktuell · Cache bereinigt (0 MB)`);
   }, [appendLog, clearDownloadTimer, installedAppVersion, showSnackbar]);
 
@@ -1295,7 +1328,7 @@ export function useLeavingCheckState() {
     clearDownloadTimer();
     setUpdateState({
       status: 'error',
-      message: 'Keine Internetverbindung – GitHub derzeit nicht erreichbar.',
+      message: i18nRef.current.t('update.err_offline'),
     });
     appendLog('update', 'Update-Check: Offline-Fehler simuliert (Checkliste bleibt unberührt)');
   }, [appendLog, clearDownloadTimer]);
@@ -1327,7 +1360,9 @@ export function useLeavingCheckState() {
         if (progress >= 100) {
           clearDownloadTimer();
           setUpdateState({ status: 'readyToInstall', release });
-          showSnackbar(`Update v${release.versionName} bereit – Android-Installer startklar`);
+          showSnackbar(
+            i18nRef.current.t('snackbar.update_ready_install', { version: release.versionName })
+          );
           appendLog(
             'update',
             `APK v${release.versionName} im Cache (${(totalBytes / (1024 * 1024)).toFixed(1)} MB) geprüft & bereit für FileProvider-Installer`
@@ -1352,7 +1387,7 @@ export function useLeavingCheckState() {
     setUpdateState((prev) =>
       prev.status === 'downloading' ? { status: 'available', release: prev.release } : prev
     );
-    showSnackbar('Download abgebrochen – temporäre APK gelöscht');
+    showSnackbar(i18nRef.current.t('snackbar.download_cancelled'));
     appendLog('update', 'Download abgebrochen → .part-Datei sofort aus Cache gelöscht (0 MB)');
   }, [appendLog, clearDownloadTimer, showSnackbar]);
 
@@ -1363,7 +1398,7 @@ export function useLeavingCheckState() {
     setCachedApkBytes(0);
     setUpdateState({ status: 'upToDate', currentVersion: targetVersion });
     showSnackbar(
-      `✓ v${targetVersion} installiert – Update-APK automatisch aus Cache gelöscht`
+      i18nRef.current.t('snackbar.update_installed_cleaned', { version: targetVersion })
     );
     appendLog(
       'update',
@@ -1383,7 +1418,7 @@ export function useLeavingCheckState() {
           : prev
       );
       if (hadCachedApk) {
-        showSnackbar('Update ausgeblendet – ungenutzte APK aus Cache gelöscht');
+        showSnackbar(i18nRef.current.t('snackbar.update_dismissed_cleaned'));
         appendLog(
           'update',
           `Banner für v${versionName} ausgeblendet → ungenutzte Cache-APK gelöscht (0 MB)`
@@ -1415,6 +1450,7 @@ export function useLeavingCheckState() {
     activeHome,
     items,
     allItems,
+    i18n,
     settings,
     simulatedCurrentSsid,
     permissions,
@@ -1449,6 +1485,7 @@ export function useLeavingCheckState() {
     setMinAwayMinutes,
     updateDailyTimeReset,
     setThemeMode,
+    setLanguageCode,
     toggleAutoUpdateCheck,
     checkForUpdatesManual,
     simulateUpdateAvailable,

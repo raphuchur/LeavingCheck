@@ -12,6 +12,7 @@ import wifiSsidReaderKt from '../../app/src/main/java/com/leavingcheck/app/wifi/
 import homeWifiMonitorKt from '../../app/src/main/java/com/leavingcheck/app/wifi/HomeWifiMonitor.kt?raw';
 import homeWifiCheckWorkerKt from '../../app/src/main/java/com/leavingcheck/app/wifi/HomeWifiCheckWorker.kt?raw';
 import appUpdateManagerKt from '../../app/src/main/java/com/leavingcheck/app/update/AppUpdateManager.kt?raw';
+import appLocalizationKt from '../../app/src/main/java/com/leavingcheck/app/i18n/AppLocalization.kt?raw';
 
 export const ANDROID_CORE_KOTLIN_FILES: AndroidProjectFile[] = [
   {
@@ -41,6 +42,13 @@ export const ANDROID_CORE_KOTLIN_FILES: AndroidProjectFile[] = [
     language: 'kotlin',
     summary: 'DataStore-Persistenz für mehrere Zuhause, getrennte WLAN-Karenzzeit-Resets, Offline-v2-NFC & Widget-Sync',
     content: leavingCheckRepositoryKt,
+  },
+  {
+    path: 'app/src/main/java/com/leavingcheck/app/i18n/AppLocalization.kt',
+    category: 'Daten & Persistenz',
+    language: 'kotlin',
+    summary: 'Dynamischer Loader für locales/*.json mit automatischer Gerätesprachen-Erkennung, manuellem Wechsel & Englisch-Fallback',
+    content: appLocalizationKt,
   },
   {
     path: 'app/src/main/java/com/leavingcheck/app/widget/LeavingCheckWidgetProvider.kt',

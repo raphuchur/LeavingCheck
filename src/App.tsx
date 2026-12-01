@@ -171,6 +171,8 @@ export default function App() {
                 onSelectMinAwayMinutes={state.setMinAwayMinutes}
                 onUpdateDailyTimeReset={state.updateDailyTimeReset}
                 onSelectThemeMode={state.setThemeMode}
+                i18n={state.i18n}
+                onSelectLanguage={state.setLanguageCode}
                 installedAppVersion={state.installedAppVersion}
                 updateState={state.updateState}
                 onToggleAutoUpdateCheck={state.toggleAutoUpdateCheck}
@@ -193,6 +195,7 @@ export default function App() {
                 items={state.items}
                 allItems={state.allItems}
                 settings={state.settings}
+                i18n={state.i18n}
                 simulatedCurrentSsid={state.simulatedCurrentSsid}
                 permissions={state.permissions}
                 nfcWriteState={state.nfcWriteState}

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">LeavingCheck</string>
-    <string name="widget_description">Zeigt auf dem Homescreen, ob alles geprüft wurde und wann zuletzt abgehakt wurde. Tippen öffnet LeavingCheck.</string>
+    <string name="widget_description">Shows on your home screen whether everything is checked and when it was last confirmed. Tap to open LeavingCheck.</string>
 </resources>

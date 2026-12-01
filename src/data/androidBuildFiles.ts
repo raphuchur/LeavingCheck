@@ -19,11 +19,14 @@ import widgetBgEmptyXml from '../../app/src/main/res/drawable/widget_bg_empty.xm
 import icWidgetReadyXml from '../../app/src/main/res/drawable/ic_widget_ready.xml?raw';
 import icWidgetPendingXml from '../../app/src/main/res/drawable/ic_widget_pending.xml?raw';
 import stringsXml from '../../app/src/main/res/values/strings.xml?raw';
+import stringsDeXml from '../../app/src/main/res/values-de/strings.xml?raw';
 import colorsXml from '../../app/src/main/res/values/colors.xml?raw';
 import themesXml from '../../app/src/main/res/values/themes.xml?raw';
 import icLauncherForegroundXml from '../../app/src/main/res/drawable/ic_launcher_foreground.xml?raw';
 import icLauncherXml from '../../app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml?raw';
 import icLauncherRoundXml from '../../app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml?raw';
+import localeEnJson from '../../locales/en.json?raw';
+import localeDeJson from '../../locales/de.json?raw';
 import readmeMd from '../../README.md?raw';
 import privacyMd from '../../PRIVACY.md?raw';
 import licenseText from '../../LICENSE?raw';
@@ -159,8 +162,29 @@ export const ANDROID_BUILD_FILES: AndroidProjectFile[] = [
     path: 'app/src/main/res/values/strings.xml',
     category: 'Manifest & Ressourcen',
     language: 'xml',
-    summary: 'App-Name und Widget-Beschreibung',
+    summary: 'App-Name und englische Standard-Widget-Beschreibung (Fallback)',
     content: stringsXml,
+  },
+  {
+    path: 'app/src/main/res/values-de/strings.xml',
+    category: 'Manifest & Ressourcen',
+    language: 'xml',
+    summary: 'Deutsche Widget-Beschreibung für den Android-Widget-Picker',
+    content: stringsDeXml,
+  },
+  {
+    path: 'locales/en.json',
+    category: 'Manifest & Ressourcen',
+    language: 'json',
+    summary: 'Englische Sprachdatei (Standard-Fallback & Basis für Community-Übersetzungen)',
+    content: localeEnJson,
+  },
+  {
+    path: 'locales/de.json',
+    category: 'Manifest & Ressourcen',
+    language: 'json',
+    summary: 'Deutsche Sprachdatei (einzelne JSON-Datei im gemeinsamen Ordner locales/)',
+    content: localeDeJson,
   },
   {
     path: 'app/src/main/res/values/colors.xml',

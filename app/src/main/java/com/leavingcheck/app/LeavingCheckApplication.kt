@@ -2,6 +2,7 @@ package com.leavingcheck.app
 
 import android.app.Application
 import com.leavingcheck.app.data.LeavingCheckRepository
+import com.leavingcheck.app.i18n.LocalizationManager
 import com.leavingcheck.app.update.AppUpdateManager
 import com.leavingcheck.app.wifi.HomeWifiWorkScheduler
 import kotlinx.coroutines.CoroutineScope
@@ -13,6 +14,9 @@ class LeavingCheckApplication : Application() {
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    lateinit var localizationManager: LocalizationManager
+        private set
+
     lateinit var repository: LeavingCheckRepository
         private set
 
@@ -21,7 +25,8 @@ class LeavingCheckApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        repository = LeavingCheckRepository(this)
+        localizationManager = LocalizationManager(this)
+        repository = LeavingCheckRepository(this, localizationManager)
         updateManager = AppUpdateManager(this)
         HomeWifiWorkScheduler.schedule(this)
 

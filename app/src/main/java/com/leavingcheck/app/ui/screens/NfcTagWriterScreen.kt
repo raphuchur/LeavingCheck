@@ -34,6 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.leavingcheck.app.data.CheckItem
+import com.leavingcheck.app.i18n.LocalAppStrings
 import com.leavingcheck.app.viewmodel.NfcWriteStatus
 
 @Composable
@@ -46,6 +47,7 @@ fun NfcTagWriterScreen(
     onCancelWrite: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalAppStrings.current
     val activeTargetId = when (writeStatus) {
         is NfcWriteStatus.ReadyToWrite -> writeStatus.targetItem.id
         is NfcWriteStatus.Writing -> writeStatus.targetItem.id
@@ -84,7 +86,7 @@ fun NfcTagWriterScreen(
                     modifier = Modifier.size(18.dp)
                 )
                 Text(
-                    text = "  Neuen Punkt für „$activeHomeName“ anlegen & beschreiben",
+                    text = "  ${strings.format("nfc.create_and_write", "home" to activeHomeName)}",
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -94,7 +96,7 @@ fun NfcTagWriterScreen(
 
         item(key = "nfc_writer_section_header") {
             Text(
-                text = "Prüfpunkte in „$activeHomeName“",
+                text = strings.format("nfc.items_header", "home" to activeHomeName),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -112,7 +114,7 @@ fun NfcTagWriterScreen(
                     )
                 ) {
                     Text(
-                        text = "Noch keine Prüfpunkte in „$activeHomeName“. Lege oben einen neuen Punkt an, um direkt einen NFC-Sticker dafür zu beschreiben.",
+                        text = strings.format("nfc.empty_items", "home" to activeHomeName),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(16.dp)
@@ -139,6 +141,7 @@ private fun NfcWriterStatusCard(
     onCancelWrite: () -> Unit,
     onRetry: (CheckItem) -> Unit
 ) {
+    val strings = LocalAppStrings.current
     when (writeStatus) {
         is NfcWriteStatus.Idle -> {
             Card(
@@ -164,13 +167,13 @@ private fun NfcWriterStatusCard(
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            text = "NFC-Sticker für „$activeHomeName“ beschreiben",
+                            text = strings.format("nfc.idle_title", "home" to activeHomeName),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Speichert Prüfpunkt-Name, Zuhause-Kennung und App-Start (AAR) kompakt im Offline-v2-Format – startet LeavingCheck auch bei geschlossener App und funktioniert direkt auf einem zweiten Handy.",
+                            text = strings["nfc.idle_desc"],
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
@@ -204,12 +207,16 @@ private fun NfcWriterStatusCard(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Bereit: „${writeStatus.targetItem.title}“ (${writeStatus.homeName})",
+                                text = strings.format(
+                                    "nfc.ready_title",
+                                    "title" to writeStatus.targetItem.title,
+                                    "home" to writeStatus.homeName
+                                ),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = "Halte jetzt deinen NFC-Sticker ca. 1 Sekunde ruhig an die Rückseite des Smartphones.",
+                                text = strings["nfc.ready_desc"],
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }
@@ -223,7 +230,7 @@ private fun NfcWriterStatusCard(
                             contentDescription = null,
                             modifier = Modifier.size(16.dp)
                         )
-                        Text("  Abbrechen")
+                        Text("  ${strings["dialog.cancel"]}")
                     }
                 }
             }
@@ -251,12 +258,16 @@ private fun NfcWriterStatusCard(
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "Schreibe NFC-Tag…",
+                            text = strings["nfc.writing_title"],
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = "Bitte Sticker für „${writeStatus.targetItem.title}“ (${writeStatus.homeName}) kurz ruhig halten.",
+                            text = strings.format(
+                                "nfc.writing_desc",
+                                "title" to writeStatus.targetItem.title,
+                                "home" to writeStatus.homeName
+                            ),
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
@@ -287,13 +298,21 @@ private fun NfcWriterStatusCard(
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            text = "Sticker für „${writeStatus.itemTitle}“ beschrieben",
+                            text = strings.format(
+                                "nfc.success_title",
+                                "title" to writeStatus.itemTitle
+                            ),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold
                         )
                         val uidHint = writeStatus.tagUidHex?.let { "UID $it · " } ?: ""
                         Text(
-                            text = "${uidHint}${writeStatus.homeName} · NDEF v2 + AAR (${writeStatus.byteCount} Bytes) gespeichert. Startet LeavingCheck direkt und funktioniert auch auf weiteren Handys offline.",
+                            text = strings.format(
+                                "nfc.success_desc",
+                                "uidPrefix" to uidHint,
+                                "home" to writeStatus.homeName,
+                                "bytes" to writeStatus.byteCount
+                            ),
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
@@ -327,7 +346,7 @@ private fun NfcWriterStatusCard(
                         )
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                text = "Beschreiben fehlgeschlagen",
+                                text = strings["nfc.error_title"],
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -342,13 +361,13 @@ private fun NfcWriterStatusCard(
                         horizontalArrangement = Arrangement.End
                     ) {
                         OutlinedButton(onClick = onCancelWrite) {
-                            Text("Abbrechen")
+                            Text(strings["dialog.cancel"])
                         }
                         FilledTonalButton(
                             onClick = { onRetry(writeStatus.targetItem) },
                             modifier = Modifier.padding(start = 8.dp)
                         ) {
-                            Text("Erneut halten")
+                            Text(strings["nfc.retry"])
                         }
                     }
                 }
@@ -363,6 +382,7 @@ private fun NfcTargetItemRow(
     isSelected: Boolean,
     onClick: () -> Unit
 ) {
+    val strings = LocalAppStrings.current
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -411,9 +431,9 @@ private fun NfcTargetItemRow(
                 )
                 Text(
                     text = if (!item.nfcTagUid.isNullOrBlank()) {
-                        "Verknüpft (${item.nfcTagUid}) · Tippen zum Neu-Beschreiben"
+                        strings.format("nfc.row_linked", "uid" to item.nfcTagUid)
                     } else {
-                        "Noch kein Sticker · Tippen zum Beschreiben"
+                        strings["nfc.row_unlinked"]
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -422,7 +442,7 @@ private fun NfcTargetItemRow(
                 )
             }
             Text(
-                text = if (isSelected) "Aktiv" else "Beschreiben",
+                text = if (isSelected) strings["nfc.action_active"] else strings["nfc.action_write"],
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.primary

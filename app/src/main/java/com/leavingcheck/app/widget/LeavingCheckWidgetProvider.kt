@@ -14,19 +14,19 @@ import com.leavingcheck.app.LeavingCheckApplication
 import com.leavingcheck.app.MainActivity
 import com.leavingcheck.app.R
 import com.leavingcheck.app.data.CheckItem
+import com.leavingcheck.app.i18n.AppStrings
+import com.leavingcheck.app.i18n.LANGUAGE_SYSTEM
+import com.leavingcheck.app.i18n.LocalizationManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Date
-import java.util.Locale
 
 private data class WidgetSnapshot(
     val activeHomeName: String,
     val hasMultipleHomes: Boolean,
-    val items: List<CheckItem>
+    val items: List<CheckItem>,
+    val strings: AppStrings
 )
 
 class LeavingCheckWidgetProvider : AppWidgetProvider() {
@@ -71,15 +71,23 @@ class LeavingCheckWidgetProvider : AppWidgetProvider() {
 
     private suspend fun loadSnapshot(context: Context): WidgetSnapshot {
         val app = context.applicationContext as? LeavingCheckApplication
-            ?: return WidgetSnapshot("Mein Zuhause", false, emptyList())
+        val locManager = app?.localizationManager ?: LocalizationManager(context)
+        val defaultStrings = locManager.getStrings(LANGUAGE_SYSTEM)
+        if (app == null) {
+            return WidgetSnapshot(defaultStrings["defaults.home_name"], false, emptyList(), defaultStrings)
+        }
         return runCatching {
             val data = app.repository.dataFlow.first()
+            val strings = locManager.getStrings(data.settings.languageCode)
             WidgetSnapshot(
                 activeHomeName = data.activeHome.name,
                 hasMultipleHomes = data.homes.size > 1,
-                items = data.activeHomeItems
+                items = data.activeHomeItems,
+                strings = strings
             )
-        }.getOrDefault(WidgetSnapshot("Mein Zuhause", false, emptyList()))
+        }.getOrDefault(
+            WidgetSnapshot(defaultStrings["defaults.home_name"], false, emptyList(), defaultStrings)
+        )
     }
 
     private fun buildRemoteViews(
@@ -89,6 +97,7 @@ class LeavingCheckWidgetProvider : AppWidgetProvider() {
     ): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.widget_leaving_check)
         val items = snapshot.items
+        val strings = snapshot.strings
         val homePrefix = if (snapshot.hasMultipleHomes) "${snapshot.activeHomeName} · " else ""
 
         val total = items.size
@@ -97,7 +106,7 @@ class LeavingCheckWidgetProvider : AppWidgetProvider() {
         val allChecked = total > 0 && openItems.isEmpty()
 
         val lastCheckedTs = items.mapNotNull { it.lastCheckedTimestamp }.maxOrNull()
-        val formattedTime = formatWidgetTimestamp(lastCheckedTs)
+        val formattedTime = strings.formatWidgetTimestamp(lastCheckedTs)
 
         val minHeightDp = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 40)
         val minWidthDp = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 110)
@@ -107,27 +116,36 @@ class LeavingCheckWidgetProvider : AppWidgetProvider() {
             total == 0 -> {
                 views.setInt(R.id.widget_root, "setBackgroundResource", R.drawable.widget_bg_empty)
                 views.setImageViewResource(R.id.widget_icon, R.drawable.ic_widget_pending)
-                views.setTextViewText(R.id.widget_title, "${homePrefix}Keine Punkte")
+                views.setTextViewText(R.id.widget_title, "$homePrefix${strings["widget.empty_title"]}")
                 views.setTextColor(R.id.widget_title, Color.parseColor("#0F172A"))
-                views.setTextViewText(R.id.widget_timestamp, "Tippen zum Anlegen")
+                views.setTextViewText(R.id.widget_timestamp, strings["widget.empty_subtitle"])
                 views.setTextColor(R.id.widget_timestamp, Color.parseColor("#475569"))
             }
 
             allChecked -> {
                 views.setInt(R.id.widget_root, "setBackgroundResource", R.drawable.widget_bg_ready)
                 views.setImageViewResource(R.id.widget_icon, R.drawable.ic_widget_ready)
-                views.setTextViewText(R.id.widget_title, "${homePrefix}Alles geprüft")
+                views.setTextViewText(R.id.widget_title, "$homePrefix${strings["widget.ready_title"]}")
                 views.setTextColor(R.id.widget_title, Color.parseColor("#14532D"))
-                views.setTextViewText(R.id.widget_timestamp, "Zuletzt: $formattedTime")
+                views.setTextViewText(
+                    R.id.widget_timestamp,
+                    strings.format("widget.last_checked", "time" to formattedTime)
+                )
                 views.setTextColor(R.id.widget_timestamp, Color.parseColor("#166534"))
             }
 
             else -> {
                 views.setInt(R.id.widget_root, "setBackgroundResource", R.drawable.widget_bg_pending)
                 views.setImageViewResource(R.id.widget_icon, R.drawable.ic_widget_pending)
-                views.setTextViewText(R.id.widget_title, "$homePrefix${openItems.size} von $total offen")
+                views.setTextViewText(
+                    R.id.widget_title,
+                    "$homePrefix${strings.format("widget.pending_title", "remaining" to openItems.size, "total" to total)}"
+                )
                 views.setTextColor(R.id.widget_title, Color.parseColor("#78350F"))
-                views.setTextViewText(R.id.widget_timestamp, "Zuletzt: $formattedTime")
+                views.setTextViewText(
+                    R.id.widget_timestamp,
+                    strings.format("widget.last_checked", "time" to formattedTime)
+                )
                 views.setTextColor(R.id.widget_timestamp, Color.parseColor("#92400E"))
             }
         }
@@ -135,15 +153,27 @@ class LeavingCheckWidgetProvider : AppWidgetProvider() {
         if (isExpanded) {
             views.setViewVisibility(R.id.widget_expanded_container, View.VISIBLE)
             val detailText = when {
-                total == 0 -> "Lege Prüfpunkte für ${snapshot.activeHomeName} an oder scanne einen NFC-Sticker."
-                allChecked -> "Alle $total Punkte in „${snapshot.activeHomeName}“ bestätigt."
+                total == 0 -> strings.format("widget.detail_empty", "home" to snapshot.activeHomeName)
+                allChecked -> strings.format(
+                    "widget.detail_ready",
+                    "total" to total,
+                    "home" to snapshot.activeHomeName
+                )
                 else -> openItems.take(3).joinToString(separator = "\n") { "• ${it.title}" } +
-                    if (openItems.size > 3) "\n+ ${openItems.size - 3} weitere" else ""
+                    if (openItems.size > 3) {
+                        "\n" + strings.format("widget.detail_more", "count" to (openItems.size - 3))
+                    } else {
+                        ""
+                    }
             }
             views.setTextViewText(R.id.widget_details, detailText)
             views.setTextViewText(
                 R.id.widget_footer_hint,
-                if (allChecked) "$checked/$total erledigt · App öffnen" else "${snapshot.activeHomeName} · Tippen zum Abhaken"
+                if (allChecked) {
+                    strings.format("widget.footer_ready", "checked" to checked, "total" to total)
+                } else {
+                    strings.format("widget.footer_pending", "home" to snapshot.activeHomeName)
+                }
             )
         } else {
             views.setViewVisibility(R.id.widget_expanded_container, View.GONE)
@@ -161,29 +191,6 @@ class LeavingCheckWidgetProvider : AppWidgetProvider() {
         views.setOnClickPendingIntent(R.id.widget_root, pendingIntent)
 
         return views
-    }
-
-    private fun formatWidgetTimestamp(timestamp: Long?): String {
-        if (timestamp == null) return "Noch nie geprüft"
-        val now = System.currentTimeMillis()
-        val targetCal = Calendar.getInstance().apply { timeInMillis = timestamp }
-        val todayCal = Calendar.getInstance().apply { timeInMillis = now }
-        val timeStr = SimpleDateFormat("HH:mm", Locale.GERMANY).format(Date(timestamp))
-
-        val isToday = targetCal.get(Calendar.YEAR) == todayCal.get(Calendar.YEAR) &&
-            targetCal.get(Calendar.DAY_OF_YEAR) == todayCal.get(Calendar.DAY_OF_YEAR)
-        if (isToday) return "Heute, $timeStr Uhr"
-
-        val yesterdayCal = Calendar.getInstance().apply {
-            timeInMillis = now
-            add(Calendar.DAY_OF_YEAR, -1)
-        }
-        val isYesterday = targetCal.get(Calendar.YEAR) == yesterdayCal.get(Calendar.YEAR) &&
-            targetCal.get(Calendar.DAY_OF_YEAR) == yesterdayCal.get(Calendar.DAY_OF_YEAR)
-        if (isYesterday) return "Gestern, $timeStr Uhr"
-
-        val dateStr = SimpleDateFormat("dd.MM.", Locale.GERMANY).format(Date(timestamp))
-        return "$dateStr, $timeStr Uhr"
     }
 
     companion object {

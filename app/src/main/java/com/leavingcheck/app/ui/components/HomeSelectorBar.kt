@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.leavingcheck.app.data.HomeProfile
+import com.leavingcheck.app.i18n.LocalAppStrings
 
 @Composable
 fun HomeSelectorBar(
@@ -27,6 +28,7 @@ fun HomeSelectorBar(
     onManageHomesClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalAppStrings.current
     LazyRow(
         modifier = modifier.fillMaxWidth(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
@@ -70,7 +72,7 @@ fun HomeSelectorBar(
                 },
                 label = {
                     Text(
-                        text = "Zuhause",
+                        text = strings["home.add_chip"],
                         maxLines = 1
                     )
                 }

@@ -65,13 +65,13 @@ import com.leavingcheck.app.BuildConfig
 import com.leavingcheck.app.data.AppSettingsState
 import com.leavingcheck.app.data.AppThemeMode
 import com.leavingcheck.app.data.HomeProfile
+import com.leavingcheck.app.i18n.LANGUAGE_SYSTEM
+import com.leavingcheck.app.i18n.LanguageOption
+import com.leavingcheck.app.i18n.LocalAppStrings
 import com.leavingcheck.app.update.AppUpdateManager
 import com.leavingcheck.app.update.AppUpdateStatus
 import com.leavingcheck.app.update.ReleaseUpdateInfo
 import com.leavingcheck.app.wifi.WifiSsidReader
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 private const val GITHUB_REPO_URL = "https://github.com/raphuchur/LeavingCheck"
 private val MIN_AWAY_PRESETS = listOf(0, 5, 10, 15, 30, 60)
@@ -93,6 +93,9 @@ fun SettingsBottomSheet(
     onSelectMinAwayMinutes: (Int) -> Unit,
     onUpdateDailyTimeReset: (Boolean, String?) -> Unit,
     onSelectThemeMode: (AppThemeMode) -> Unit,
+    availableLanguages: List<LanguageOption>,
+    systemLanguageName: String,
+    onSelectLanguage: (String) -> Unit,
     onToggleAutoUpdateCheck: (Boolean) -> Unit,
     onCheckForUpdates: () -> Unit,
     onDownloadUpdate: (ReleaseUpdateInfo) -> Unit,
@@ -102,6 +105,7 @@ fun SettingsBottomSheet(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val strings = LocalAppStrings.current
     var selectedHomeIdForEdit by remember(activeHomeId, homes) {
         mutableStateOf(homes.firstOrNull { it.id == activeHomeId }?.id ?: homes.first().id)
     }
@@ -137,9 +141,9 @@ fun SettingsBottomSheet(
             } else {
                 ssidInput = current
             }
-            detectedHint = "Aktuelles WLAN erkannt: $current"
+            detectedHint = strings.format("settings.wifi_detected", "ssid" to current)
         } else {
-            detectedHint = "WLAN-Name nicht lesbar (WLAN & Standort-Schalter prüfen)."
+            detectedHint = strings["settings.wifi_not_readable"]
         }
     }
 
@@ -178,7 +182,7 @@ fun SettingsBottomSheet(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Text(
-                text = "Einstellungen",
+                text = strings["settings.title"],
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold
             )
@@ -186,12 +190,12 @@ fun SettingsBottomSheet(
             // 1. Mehrere Zuhause & Heim-WLANs verwalten
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Meine Zuhause & Heim-WLANs",
+                    text = strings["settings.homes_title"],
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text = "Jedes Zuhause hat eine eigene Checkliste und eigene Heim-WLANs. Beim Wechsel ins jeweilige WLAN oder per NFC schaltet LeavingCheck automatisch um.",
+                    text = strings["settings.homes_desc"],
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -252,9 +256,12 @@ fun SettingsBottomSheet(
                                 )
                                 Text(
                                     text = if (editingHome.wifiSsids.isEmpty()) {
-                                        "Noch kein Heim-WLAN hinterlegt"
+                                        strings["settings.no_wifi_saved"]
                                     } else {
-                                        "${editingHome.wifiSsids.size} Heim-WLAN(s) verknüpft"
+                                        strings.format(
+                                            "settings.wifi_count",
+                                            "count" to editingHome.wifiSsids.size
+                                        )
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -264,7 +271,7 @@ fun SettingsBottomSheet(
                                 IconButton(onClick = { onDeleteHome(editingHome.id) }) {
                                     Icon(
                                         imageVector = Icons.Rounded.DeleteOutline,
-                                        contentDescription = "Zuhause löschen",
+                                        contentDescription = strings["settings.delete_home_cd"],
                                         tint = MaterialTheme.colorScheme.error
                                     )
                                 }
@@ -290,7 +297,7 @@ fun SettingsBottomSheet(
                                         trailingIcon = {
                                             Icon(
                                                 imageVector = Icons.Rounded.Close,
-                                                contentDescription = "WLAN entfernen",
+                                                contentDescription = strings["settings.remove_wifi_cd"],
                                                 modifier = Modifier.size(16.dp)
                                             )
                                         },
@@ -304,8 +311,15 @@ fun SettingsBottomSheet(
                             value = ssidInput,
                             onValueChange = { ssidInput = it },
                             singleLine = true,
-                            label = { Text("WLAN für „${editingHome.name}“ hinzufügen") },
-                            placeholder = { Text("z. B. FRITZ!Box 7590") },
+                            label = {
+                                Text(
+                                    strings.format(
+                                        "settings.wifi_input_label",
+                                        "home" to editingHome.name
+                                    )
+                                )
+                            },
+                            placeholder = { Text(strings["settings.wifi_input_placeholder"]) },
                             leadingIcon = { Icon(Icons.Rounded.Wifi, contentDescription = null) },
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -319,7 +333,7 @@ fun SettingsBottomSheet(
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Icon(Icons.Rounded.MyLocation, contentDescription = null)
-                                Text(" Aktuelles")
+                                Text(" ${strings["settings.wifi_current_btn"]}")
                             }
 
                             Button(
@@ -332,7 +346,7 @@ fun SettingsBottomSheet(
                                 enabled = ssidInput.isNotBlank(),
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text("WLAN speichern")
+                                Text(strings["settings.wifi_save_btn"])
                             }
                         }
                     }
@@ -353,7 +367,7 @@ fun SettingsBottomSheet(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "Neues Zuhause anlegen",
+                            text = strings["settings.new_home_title"],
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -361,20 +375,20 @@ fun SettingsBottomSheet(
                             value = newHomeName,
                             onValueChange = { newHomeName = it },
                             singleLine = true,
-                            label = { Text("Name (z. B. Bei Freundin)") },
+                            label = { Text(strings["settings.new_home_name_label"]) },
                             modifier = Modifier.fillMaxWidth()
                         )
                         OutlinedTextField(
                             value = newHomeWifi,
                             onValueChange = { newHomeWifi = it },
                             singleLine = true,
-                            label = { Text("Heim-WLAN (optional)") },
-                            placeholder = { Text("z. B. Vodafone-Julia") },
+                            label = { Text(strings["settings.new_home_wifi_label"]) },
+                            placeholder = { Text(strings["settings.new_home_wifi_placeholder"]) },
                             trailingIcon = {
                                 IconButton(onClick = { requestCurrentSsid("newHome") }) {
                                     Icon(
                                         imageVector = Icons.Rounded.MyLocation,
-                                        contentDescription = "Aktuelles WLAN übernehmen"
+                                        contentDescription = strings["settings.use_current_wifi_cd"]
                                     )
                                 }
                             },
@@ -389,7 +403,7 @@ fun SettingsBottomSheet(
                                 onCheckedChange = { addStarterItems = it }
                             )
                             Text(
-                                text = "Standard-Prüfpunkte mit anlegen",
+                                text = strings["settings.add_starter_items"],
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }
@@ -405,7 +419,7 @@ fun SettingsBottomSheet(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Text("  Zuhause hinzufügen")
+                            Text("  ${strings["settings.add_home_btn"]}")
                         }
                     }
                 }
@@ -423,8 +437,8 @@ fun SettingsBottomSheet(
 
             // 2. Rückkehr-Reset mit Karenzzeit (pro Zuhause einzeln)
             SettingToggleRow(
-                title = "Reset bei Rückkehr ins Heim-WLAN",
-                description = "Setzt bei Rückkehr nach einer Abwesenheit nur das jeweilige Zuhause zurück – niemals unterwegs.",
+                title = strings["settings.wifi_reset_title"],
+                description = strings["settings.wifi_reset_desc"],
                 checked = settings.homeWifiResetEnabled,
                 onCheckedChange = onToggleHomeWifiReset
             )
@@ -432,12 +446,12 @@ fun SettingsBottomSheet(
             if (settings.homeWifiResetEnabled) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = "Mindest-Abwesenheitszeit (Karenzzeit)",
+                        text = strings["settings.grace_period_title"],
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Medium
                     )
                     Text(
-                        text = "Verhindert einen ungewollten Reset bei Rückkehr, wenn du nur kurz den Müll rausgebracht hast.",
+                        text = strings["settings.grace_period_desc"],
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -447,9 +461,9 @@ fun SettingsBottomSheet(
                     ) {
                         MIN_AWAY_PRESETS.forEach { minutes ->
                             val label = when (minutes) {
-                                0 -> "Sofort"
-                                60 -> "1 Std."
-                                else -> "$minutes Min."
+                                0 -> strings["settings.grace_immediate"]
+                                60 -> strings["settings.grace_hour"]
+                                else -> strings.format("settings.grace_minutes", "minutes" to minutes)
                             }
                             FilterChip(
                                 selected = settings.minAwayMinutesForReset == minutes,
@@ -462,7 +476,7 @@ fun SettingsBottomSheet(
             }
 
             Text(
-                text = "Warum Standortfreigabe? Android stuft den WLAN-Namen (SSID) als Standortdaten ein. LeavingCheck speichert kein GPS, sondern prüft lokal nur deine hinterlegten Heim-WLANs.",
+                text = strings["settings.location_note"],
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -473,7 +487,7 @@ fun SettingsBottomSheet(
                         backgroundPermissionLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
                     }
                 ) {
-                    Text("Hintergrund-Standort für WorkManager freigeben")
+                    Text(strings["settings.bg_location_btn"])
                 }
             }
 
@@ -481,8 +495,8 @@ fun SettingsBottomSheet(
 
             // 3. Täglicher Reset zu einer festen Uhrzeit
             SettingToggleRow(
-                title = "Täglicher Reset zur festen Uhrzeit",
-                description = "Setzt alle Zuhause einmal täglich ab der eingestellten Uhrzeit automatisch zurück – unabhängig vom WLAN. Zeitstempel bleiben erhalten.",
+                title = strings["settings.daily_reset_title"],
+                description = strings["settings.daily_reset_desc"],
                 checked = settings.dailyTimeResetEnabled,
                 onCheckedChange = { enabled -> onUpdateDailyTimeReset(enabled, null) }
             )
@@ -499,7 +513,7 @@ fun SettingsBottomSheet(
                                 customTimeInput = preset
                                 onUpdateDailyTimeReset(true, preset)
                             },
-                            label = { Text("$preset Uhr") }
+                            label = { Text(strings.format("settings.daily_time_chip", "time" to preset)) }
                         )
                     }
                 }
@@ -512,14 +526,14 @@ fun SettingsBottomSheet(
                         value = customTimeInput,
                         onValueChange = { customTimeInput = it },
                         singleLine = true,
-                        label = { Text("Eigene Uhrzeit (HH:MM)") },
+                        label = { Text(strings["settings.daily_time_label"]) },
                         placeholder = { Text("04:00") },
                         modifier = Modifier.weight(1f)
                     )
                     OutlinedButton(
                         onClick = { onUpdateDailyTimeReset(true, customTimeInput.trim()) }
                     ) {
-                        Text("Übernehmen")
+                        Text(strings["settings.daily_time_apply"])
                     }
                 }
             }
@@ -529,12 +543,12 @@ fun SettingsBottomSheet(
             // 4. Dark Mode / Erscheinungsbild
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = "Erscheinungsbild (Dark Mode)",
+                    text = strings["settings.theme_title"],
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Medium
                 )
                 Text(
-                    text = "Wechselt zwischen dem Android-Systemdesign, hellem oder dunklem Modus.",
+                    text = strings["settings.theme_desc"],
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -543,9 +557,9 @@ fun SettingsBottomSheet(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     listOf(
-                        AppThemeMode.SYSTEM to "System",
-                        AppThemeMode.LIGHT to "Hell",
-                        AppThemeMode.DARK to "Dunkel"
+                        AppThemeMode.SYSTEM to strings["settings.theme_system"],
+                        AppThemeMode.LIGHT to strings["settings.theme_light"],
+                        AppThemeMode.DARK to strings["settings.theme_dark"]
                     ).forEach { (mode, label) ->
                         FilterChip(
                             selected = settings.themeMode == mode,
@@ -558,18 +572,55 @@ fun SettingsBottomSheet(
 
             HorizontalDivider()
 
-            // 5. Kurzanleitung direkt in der App
+            // 5. Sprache (System + alle Sprachdateien aus locales/)
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = "Kurzanleitung",
+                    text = strings["settings.language_title"],
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Medium
                 )
                 Text(
-                    text = "• Lege oben beliebig viele Zuhause (z. B. Mein Zuhause & Bei Freundin) mit eigenen Heim-WLANs an.\n" +
-                        "• Beschriebene NFC-Tags speichern Prüfpunkt-Name, Zuhause-Kennung und App-Start (AAR) – auch auf einem zweiten Handy sofort offline nutzbar.\n" +
-                        "• Beim Wechsel ins jeweilige Heim-WLAN schaltet LeavingCheck automatisch um und setzt nach Ablauf der Karenzzeit nur dieses Zuhause zurück.\n" +
-                        "• Homescreen-Widget: Lang auf den Startbildschirm tippen → Widgets → LeavingCheck (2×1 bis 4×2).",
+                    text = strings["settings.language_desc"],
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    FilterChip(
+                        selected = settings.languageCode == LANGUAGE_SYSTEM,
+                        onClick = { onSelectLanguage(LANGUAGE_SYSTEM) },
+                        label = {
+                            Text(
+                                strings.format(
+                                    "settings.language_system",
+                                    "language" to systemLanguageName
+                                )
+                            )
+                        }
+                    )
+                    availableLanguages.forEach { lang ->
+                        FilterChip(
+                            selected = settings.languageCode == lang.code,
+                            onClick = { onSelectLanguage(lang.code) },
+                            label = { Text(lang.nativeName) }
+                        )
+                    }
+                }
+            }
+
+            HorizontalDivider()
+
+            // 6. Kurzanleitung direkt in der App
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = strings["settings.guide_title"],
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Medium
+                )
+                Text(
+                    text = strings["settings.guide_bullets"],
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -579,34 +630,37 @@ fun SettingsBottomSheet(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Icon(Icons.Rounded.PlayArrow, contentDescription = null)
-                    Text("  Tutorial erneut anzeigen (5 Schritte)")
+                    Text("  ${strings["settings.replay_tutorial_btn"]}")
                 }
             }
 
             HorizontalDivider()
 
-            // 6. App-Updates über GitHub Releases
+            // 7. App-Updates über GitHub Releases
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "App-Updates (GitHub Releases)",
+                    text = strings["settings.updates_title"],
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold
                 )
 
                 val lastCheckLabel = settings.lastUpdateCheckTimestamp?.let { ts ->
-                    val formatted = SimpleDateFormat("dd.MM., HH:mm", Locale.GERMANY).format(Date(ts))
-                    "Zuletzt geprüft: $formatted Uhr"
-                } ?: "Noch nicht geprüft"
+                    strings.formatUpdateCheckTimestamp(ts)
+                } ?: strings["settings.updates_never_checked"]
 
                 Text(
-                    text = "Installierte Version: v${BuildConfig.VERSION_NAME} · $lastCheckLabel",
+                    text = strings.format(
+                        "settings.updates_installed_version",
+                        "version" to BuildConfig.VERSION_NAME,
+                        "lastCheck" to lastCheckLabel
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
                 SettingToggleRow(
-                    title = "Automatisch nach Updates suchen",
-                    description = "Prüft beim App-Start max. 1× täglich auf neue GitHub-Releases. Nicht mehr benötigte APKs werden automatisch aus dem Cache gelöscht.",
+                    title = strings["settings.updates_auto_title"],
+                    description = strings["settings.updates_auto_desc"],
                     checked = settings.autoUpdateCheckEnabled,
                     onCheckedChange = onToggleAutoUpdateCheck
                 )
@@ -622,7 +676,7 @@ fun SettingsBottomSheet(
                                 strokeWidth = 2.dp
                             )
                             Text(
-                                text = "Suche nach neuem GitHub-Release …",
+                                text = strings["settings.updates_checking"],
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -631,7 +685,10 @@ fun SettingsBottomSheet(
 
                     is AppUpdateStatus.UpToDate -> {
                         Text(
-                            text = "✓ LeavingCheck v${updateStatus.currentVersion} ist auf dem neuesten Stand.",
+                            text = strings.format(
+                                "settings.updates_up_to_date",
+                                "version" to updateStatus.currentVersion
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -652,7 +709,10 @@ fun SettingsBottomSheet(
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
-                                    text = "Neue Version v${updateStatus.release.versionName} verfügbar",
+                                    text = strings.format(
+                                        "settings.updates_available_title",
+                                        "version" to updateStatus.release.versionName
+                                    ),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -675,7 +735,7 @@ fun SettingsBottomSheet(
                                             contentDescription = null,
                                             modifier = Modifier.size(18.dp)
                                         )
-                                        Text("  APK laden")
+                                        Text("  ${strings["settings.updates_download_apk_btn"]}")
                                     }
                                     OutlinedButton(
                                         onClick = {
@@ -687,7 +747,7 @@ fun SettingsBottomSheet(
                                             }
                                         }
                                     ) {
-                                        Text("GitHub")
+                                        Text(strings["settings.updates_github_btn"])
                                     }
                                 }
                             }
@@ -696,14 +756,20 @@ fun SettingsBottomSheet(
 
                     is AppUpdateStatus.Downloading -> {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            val pct = updateStatus.progressPercent?.let { "$it %" } ?: "Lädt …"
+                            val pct = updateStatus.progressPercent?.let { "$it %" }
+                                ?: strings["settings.updates_downloading_fallback"]
                             val sizeInfo = if (updateStatus.totalBytes > 0L) {
-                                "${formatBytesMb(updateStatus.downloadedBytes)} / ${formatBytesMb(updateStatus.totalBytes)}"
+                                "${strings.formatBytesMb(updateStatus.downloadedBytes)} / ${strings.formatBytesMb(updateStatus.totalBytes)}"
                             } else {
-                                formatBytesMb(updateStatus.downloadedBytes)
+                                strings.formatBytesMb(updateStatus.downloadedBytes)
                             }
                             Text(
-                                text = "Lade v${updateStatus.release.versionName}: $pct · $sizeInfo",
+                                text = strings.format(
+                                    "settings.updates_downloading",
+                                    "version" to updateStatus.release.versionName,
+                                    "percent" to pct,
+                                    "size" to sizeInfo
+                                ),
                                 style = MaterialTheme.typography.bodySmall
                             )
                             if (updateStatus.progressPercent != null) {
@@ -718,7 +784,7 @@ fun SettingsBottomSheet(
                                 onClick = onCancelUpdateDownload,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text("Download abbrechen")
+                                Text(strings["settings.updates_cancel_download"])
                             }
                         }
                     }
@@ -735,9 +801,9 @@ fun SettingsBottomSheet(
                             )
                             Text(
                                 if (updateStatus.needsInstallPermission) {
-                                    "  Installation aus dieser Quelle erlauben"
+                                    "  ${strings["settings.updates_allow_install"]}"
                                 } else {
-                                    "  Update v${updateStatus.release.versionName} installieren"
+                                    "  ${strings.format("settings.updates_install_version", "version" to updateStatus.release.versionName)}"
                                 }
                             )
                         }
@@ -760,14 +826,14 @@ fun SettingsBottomSheet(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Icon(Icons.Rounded.SystemUpdate, contentDescription = null)
-                        Text("  Nach Updates suchen")
+                        Text("  ${strings["settings.updates_check_btn"]}")
                     }
                 }
             }
 
             HorizontalDivider()
 
-            // 7. GitHub-Link & Version
+            // 8. GitHub-Link & Version
             OutlinedButton(
                 onClick = {
                     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(GITHUB_REPO_URL))
@@ -780,7 +846,10 @@ fun SettingsBottomSheet(
             }
 
             Text(
-                text = "LeavingCheck Version ${BuildConfig.VERSION_NAME}",
+                text = strings.format(
+                    "settings.version_footer",
+                    "version" to BuildConfig.VERSION_NAME
+                ),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

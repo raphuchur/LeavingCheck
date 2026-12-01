@@ -9,8 +9,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.leavingcheck.app.i18n.LocalAppStrings
 import com.leavingcheck.app.nfc.HapticFeedbackHelper
 import com.leavingcheck.app.nfc.NfcTagParser
 import com.leavingcheck.app.ui.screens.MainScreen
@@ -22,7 +25,7 @@ class MainActivity : ComponentActivity() {
 
     private val viewModel: LeavingCheckViewModel by viewModels {
         val app = application as LeavingCheckApplication
-        LeavingCheckViewModel.Factory(app.repository, app.updateManager)
+        LeavingCheckViewModel.Factory(app.repository, app.updateManager, app.localizationManager)
     }
 
     private var nfcAdapter: NfcAdapter? = null
@@ -32,10 +35,11 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
+        val app = application as LeavingCheckApplication
         nfcAdapter = NfcAdapter.getDefaultAdapter(this)
         homeWifiMonitor = HomeWifiMonitor(
             context = this,
-            repository = (application as LeavingCheckApplication).repository,
+            repository = app.repository,
             onWifiEvaluation = { outcome ->
                 runOnUiThread { viewModel.onWifiEvaluation(outcome) }
             }
@@ -47,8 +51,13 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+            val appStrings = remember(uiState.settings.languageCode) {
+                app.localizationManager.getStrings(uiState.settings.languageCode)
+            }
             LeavingCheckTheme(themeMode = uiState.settings.themeMode) {
-                MainScreen(viewModel = viewModel)
+                CompositionLocalProvider(LocalAppStrings provides appStrings) {
+                    MainScreen(viewModel = viewModel)
+                }
             }
         }
     }

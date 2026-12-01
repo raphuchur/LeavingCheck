@@ -22,6 +22,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.leavingcheck.app.data.CheckItem
+import com.leavingcheck.app.i18n.LocalAppStrings
 
 @Composable
 fun AddOrRenameItemDialog(
@@ -31,6 +32,7 @@ fun AddOrRenameItemDialog(
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit
 ) {
+    val strings = LocalAppStrings.current
     var text by remember(initialValue) { mutableStateOf(initialValue) }
     val focusRequester = remember { FocusRequester() }
 
@@ -46,8 +48,8 @@ fun AddOrRenameItemDialog(
                 value = text,
                 onValueChange = { text = it },
                 singleLine = true,
-                label = { Text("Bezeichnung") },
-                placeholder = { Text("z. B. Herd aus") },
+                label = { Text(strings["dialog.item_label"]) },
+                placeholder = { Text(strings["dialog.item_placeholder"]) },
                 modifier = Modifier
                     .fillMaxWidth()
                     .focusRequester(focusRequester),
@@ -69,7 +71,7 @@ fun AddOrRenameItemDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Abbrechen")
+                Text(strings["dialog.cancel"])
             }
         }
     )
@@ -81,6 +83,7 @@ fun NewNfcTagNameDialog(
     onConfirmName: (String) -> Unit,
     onDismissKeepAutoName: () -> Unit
 ) {
+    val strings = LocalAppStrings.current
     var text by remember(createdItem.id) { mutableStateOf("") }
     val focusRequester = remember { FocusRequester() }
 
@@ -90,11 +93,14 @@ fun NewNfcTagNameDialog(
 
     AlertDialog(
         onDismissRequest = onDismissKeepAutoName,
-        title = { Text("Neuen NFC-Check benennen") },
+        title = { Text(strings["dialog.new_nfc_title"]) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Sticker ${createdItem.nfcTagUid ?: ""} wurde erkannt und bereits als erledigt markiert.",
+                    text = strings.format(
+                        "dialog.new_nfc_body",
+                        "uid" to (createdItem.nfcTagUid ?: "")
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -102,8 +108,8 @@ fun NewNfcTagNameDialog(
                     value = text,
                     onValueChange = { text = it },
                     singleLine = true,
-                    label = { Text("Name des Checks") },
-                    placeholder = { Text("z. B. Wohnungstür") },
+                    label = { Text(strings["dialog.new_nfc_label"]) },
+                    placeholder = { Text(strings["dialog.new_nfc_placeholder"]) },
                     modifier = Modifier
                         .fillMaxWidth()
                         .focusRequester(focusRequester),
@@ -113,7 +119,10 @@ fun NewNfcTagNameDialog(
                     )
                 )
                 Text(
-                    text = "Bei Abbruch bleibt der Eintrag unter „${createdItem.title}“ gespeichert.",
+                    text = strings.format(
+                        "dialog.new_nfc_fallback_hint",
+                        "title" to createdItem.title
+                    ),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -121,12 +130,12 @@ fun NewNfcTagNameDialog(
         },
         confirmButton = {
             TextButton(onClick = { onConfirmName(text) }) {
-                Text("Speichern")
+                Text(strings["dialog.save"])
             }
         },
         dismissButton = {
             TextButton(onClick = onDismissKeepAutoName) {
-                Text("Später")
+                Text(strings["dialog.later"])
             }
         }
     )

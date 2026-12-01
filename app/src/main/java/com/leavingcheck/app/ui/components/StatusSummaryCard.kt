@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.leavingcheck.app.i18n.LocalAppStrings
 
 @Composable
 fun StatusSummaryCard(
@@ -28,6 +29,7 @@ fun StatusSummaryCard(
     homeName: String? = null,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalAppStrings.current
     val allChecked = totalCount > 0 && checkedCount == totalCount
     val remaining = (totalCount - checkedCount).coerceAtLeast(0)
 
@@ -44,17 +46,21 @@ fun StatusSummaryCard(
     }
 
     val title = when {
-        totalCount == 0 -> "Noch keine Prüfpunkte"
-        allChecked -> "Alles geprüft – bereit zum Gehen"
-        else -> "Noch $remaining von $totalCount Punkten offen"
+        totalCount == 0 -> strings["status.empty_title"]
+        allChecked -> strings["status.ready_title"]
+        else -> strings.format(
+            "status.pending_title",
+            "remaining" to remaining,
+            "total" to totalCount
+        )
     }
 
     val homePrefix = homeName?.takeIf { it.isNotBlank() }?.let { "$it · " } ?: ""
 
     val subtitle = when {
-        totalCount == 0 -> "${homePrefix}Tippe auf + oder halte einen NFC-Sticker ans Gerät."
-        allChecked -> "${homePrefix}Alle $totalCount Punkte wurden bestätigt."
-        else -> "$homePrefix$checkedCount von $totalCount erledigt · Tippe oder scanne NFC-Sticker"
+        totalCount == 0 -> "$homePrefix${strings["status.empty_subtitle"]}"
+        allChecked -> "$homePrefix${strings.format("status.ready_subtitle", "total" to totalCount)}"
+        else -> "$homePrefix${strings.format("status.pending_subtitle", "checked" to checkedCount, "total" to totalCount)}"
     }
 
     Card(

@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { AlertTriangle, CheckCircle2, ExternalLink } from 'lucide-react';
 import { CheckItem } from '../types/leavingCheck';
-import { formatWidgetTimestamp } from '../utils/timeFormat';
+import { AppTranslator } from '../utils/i18n';
 
 interface HomescreenWidgetPreviewProps {
   activeHomeName: string;
   hasMultipleHomes: boolean;
   items: CheckItem[];
+  i18n: AppTranslator;
   onWidgetClick: () => void;
 }
 
@@ -14,6 +15,7 @@ export function HomescreenWidgetPreview({
   activeHomeName,
   hasMultipleHomes,
   items,
+  i18n,
   onWidgetClick,
 }: HomescreenWidgetPreviewProps) {
   const [size, setSize] = useState<'2x1' | '4x2'>('4x2');
@@ -29,7 +31,7 @@ export function HomescreenWidgetPreview({
     return max === null ? item.lastCheckedTimestamp : Math.max(max, item.lastCheckedTimestamp);
   }, null);
 
-  const formattedTime = formatWidgetTimestamp(latestCheckedTs);
+  const formattedTime = i18n.formatWidgetTimestamp(latestCheckedTs);
 
   const widgetSurfaceClass =
     total === 0
@@ -103,13 +105,18 @@ export function HomescreenWidgetPreview({
             <div className="min-w-0 flex-1">
               <div className="truncate text-sm font-bold leading-tight">
                 {total === 0
-                  ? `${homePrefix}Keine Punkte`
+                  ? `${homePrefix}${i18n.t('widget.empty_title')}`
                   : allChecked
-                    ? `${homePrefix}Alles geprüft`
-                    : `${homePrefix}${openItems.length} von ${total} offen`}
+                    ? `${homePrefix}${i18n.t('widget.ready_title')}`
+                    : `${homePrefix}${i18n.t('widget.pending_title', {
+                        remaining: openItems.length,
+                        total,
+                      })}`}
               </div>
               <div className="mt-0.5 truncate text-xs opacity-80 tabular-nums">
-                {total === 0 ? 'Tippen zum Anlegen' : `Zuletzt: ${formattedTime}`}
+                {total === 0
+                  ? i18n.t('widget.empty_subtitle')
+                  : i18n.t('widget.last_checked', { time: formattedTime })}
               </div>
             </div>
           </div>
@@ -118,11 +125,11 @@ export function HomescreenWidgetPreview({
             <div className="mt-3 border-t border-black/10 pt-2.5 dark:border-white/10">
               {total === 0 ? (
                 <p className="text-xs opacity-80">
-                  Lege Prüfpunkte für {activeHomeName} an oder scanne einen NFC-Sticker.
+                  {i18n.t('widget.detail_empty', { home: activeHomeName })}
                 </p>
               ) : allChecked ? (
                 <p className="text-xs opacity-85">
-                  Alle {total} Punkte in „{activeHomeName}“ bestätigt – bereit zum Gehen.
+                  {i18n.t('widget.detail_ready', { total, home: activeHomeName })}
                 </p>
               ) : (
                 <ul className="space-y-0.5 text-xs opacity-90">
@@ -133,7 +140,7 @@ export function HomescreenWidgetPreview({
                   ))}
                   {openItems.length > 3 && (
                     <li className="text-[11px] opacity-75">
-                      + {openItems.length - 3} weitere
+                      {i18n.t('widget.detail_more', { count: openItems.length - 3 })}
                     </li>
                   )}
                 </ul>
@@ -142,8 +149,8 @@ export function HomescreenWidgetPreview({
               <div className="mt-2.5 flex items-center justify-between text-[11px] font-semibold text-blue-700 dark:text-blue-400">
                 <span>
                   {allChecked
-                    ? `${checked}/${total} erledigt · App öffnen`
-                    : `${activeHomeName} · Tippen zum Abhaken`}
+                    ? i18n.t('widget.footer_ready', { checked, total })
+                    : i18n.t('widget.footer_pending', { home: activeHomeName })}
                 </span>
                 <ExternalLink className="h-3 w-3" aria-hidden="true" />
               </div>

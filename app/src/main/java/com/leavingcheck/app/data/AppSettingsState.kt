@@ -1,5 +1,6 @@
 package com.leavingcheck.app.data
 
+import com.leavingcheck.app.i18n.LANGUAGE_SYSTEM
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -19,6 +20,7 @@ data class AppSettingsState(
     val lastDailyResetDate: String? = null,
     val lastAutoResetTimestamp: Long? = null,
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    val languageCode: String = LANGUAGE_SYSTEM,
     val hasCompletedOnboarding: Boolean = false,
     val autoUpdateCheckEnabled: Boolean = true,
     val lastUpdateCheckTimestamp: Long? = null,

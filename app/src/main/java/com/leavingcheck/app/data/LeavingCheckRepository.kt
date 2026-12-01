@@ -10,6 +10,9 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.leavingcheck.app.i18n.AppStrings
+import com.leavingcheck.app.i18n.LANGUAGE_SYSTEM
+import com.leavingcheck.app.i18n.LocalizationManager
 import com.leavingcheck.app.nfc.LeavingCheckNfcPayload
 import com.leavingcheck.app.widget.LeavingCheckWidgetProvider
 import kotlinx.coroutines.flow.Flow
@@ -67,7 +70,10 @@ data class LeavingCheckPersistedData(
         get() = items.filter { it.homeId == activeHome.id }
 }
 
-class LeavingCheckRepository(private val context: Context) {
+class LeavingCheckRepository(
+    private val context: Context,
+    private val localizationManager: LocalizationManager = LocalizationManager(context)
+) {
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -92,6 +98,7 @@ class LeavingCheckRepository(private val context: Context) {
         val LAST_DAILY_RESET_DATE = stringPreferencesKey("last_daily_reset_date")
         val LAST_AUTO_RESET_TS = longPreferencesKey("last_auto_reset_timestamp")
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val LANGUAGE_CODE = stringPreferencesKey("language_code")
         val HAS_COMPLETED_ONBOARDING = booleanPreferencesKey("has_completed_onboarding")
         val AUTO_UPDATE_CHECK_ENABLED = booleanPreferencesKey("auto_update_check_enabled")
         val LAST_UPDATE_CHECK_TS = longPreferencesKey("last_update_check_timestamp")
@@ -117,6 +124,7 @@ class LeavingCheckRepository(private val context: Context) {
             lastDailyResetDate = prefs[Keys.LAST_DAILY_RESET_DATE],
             lastAutoResetTimestamp = prefs[Keys.LAST_AUTO_RESET_TS],
             themeMode = themeMode,
+            languageCode = prefs[Keys.LANGUAGE_CODE]?.takeIf { it.isNotBlank() } ?: LANGUAGE_SYSTEM,
             hasCompletedOnboarding = prefs[Keys.HAS_COMPLETED_ONBOARDING] ?: false,
             autoUpdateCheckEnabled = prefs[Keys.AUTO_UPDATE_CHECK_ENABLED] ?: true,
             lastUpdateCheckTimestamp = prefs[Keys.LAST_UPDATE_CHECK_TS],
@@ -168,9 +176,10 @@ class LeavingCheckRepository(private val context: Context) {
                 currentHomes
             }
             val updatedHomes = deduplicatedHomes + created
+            val strings = resolveStringsFor(prefs)
             val currentItems = decodeItems(prefs, currentHomes)
             val updatedItems = if (addStarterItems) {
-                currentItems + defaultStarterItemsForHome(created.id)
+                currentItems + defaultStarterItemsForHome(created.id, strings)
             } else {
                 currentItems
             }
@@ -501,10 +510,15 @@ class LeavingCheckRepository(private val context: Context) {
                 }
                 cleaned + created
             } else if (normalizedUid != null) {
-                val nextIndex = nextAutoNfcNumber(currentItems.filter { it.homeId == resolvedHome.id })
+                val strings = resolveStringsFor(prefs)
+                val prefix = strings["defaults.nfc_auto_prefix"]
+                val nextIndex = nextAutoNfcNumber(
+                    currentItems.filter { it.homeId == resolvedHome.id },
+                    prefix
+                )
                 val created = CheckItem(
                     homeId = resolvedHome.id,
-                    title = "NFC-Check #$nextIndex",
+                    title = "$prefix$nextIndex",
                     nfcTagUid = normalizedUid,
                     isChecked = true,
                     lastCheckedTimestamp = now
@@ -555,6 +569,14 @@ class LeavingCheckRepository(private val context: Context) {
         context.leavingCheckDataStore.edit { prefs ->
             prefs[Keys.THEME_MODE] = mode.name
         }
+    }
+
+    suspend fun setLanguageCode(code: String) {
+        val clean = code.trim().lowercase(Locale.ROOT).ifBlank { LANGUAGE_SYSTEM }
+        context.leavingCheckDataStore.edit { prefs ->
+            prefs[Keys.LANGUAGE_CODE] = clean
+        }
+        LeavingCheckWidgetProvider.requestUpdate(context)
     }
 
     suspend fun markOnboardingCompleted() {
@@ -710,11 +732,12 @@ class LeavingCheckRepository(private val context: Context) {
         val legacyWasAway = prefs[Keys.LEGACY_WAS_AWAY_FROM_HOME_WIFI] ?: false
         val legacyLeftTs = prefs[Keys.LEGACY_LEFT_HOME_WIFI_TS]
 
+        val strings = resolveStringsFor(prefs)
         return listOf(
             HomeProfile(
                 id = DEFAULT_HOME_ID,
                 shareKey = DEFAULT_HOME_SHARE_KEY,
-                name = "Mein Zuhause",
+                name = strings["defaults.home_name"],
                 wifiSsids = listOfNotNull(legacySsid),
                 wasAwayFromWifi = legacyWasAway,
                 leftWifiTimestamp = legacyLeftTs
@@ -744,12 +767,16 @@ class LeavingCheckRepository(private val context: Context) {
         val list = when {
             raw != null -> runCatching { json.decodeFromString<List<CheckItem>>(raw) }
                 .getOrDefault(emptyList())
-            prefs[Keys.INITIALIZED] != true -> defaultStarterItemsForHome(fallbackHomeId)
+            prefs[Keys.INITIALIZED] != true -> defaultStarterItemsForHome(fallbackHomeId, resolveStringsFor(prefs))
             else -> emptyList()
         }
         return list.map { item ->
             if (item.homeId in validHomeIds) item else item.copy(homeId = fallbackHomeId)
         }
+    }
+
+    private fun resolveStringsFor(prefs: Preferences): AppStrings {
+        return localizationManager.getStrings(prefs[Keys.LANGUAGE_CODE])
     }
 
     private fun sanitizeSsid(ssid: String?): String? {
@@ -758,14 +785,11 @@ class LeavingCheckRepository(private val context: Context) {
         }
     }
 
-    private fun nextAutoNfcNumber(items: List<CheckItem>): Int {
-        val prefix = "NFC-Check #"
+    private fun nextAutoNfcNumber(items: List<CheckItem>, prefix: String): Int {
+        val knownPrefixes = setOf(prefix, "NFC-Check #", "NFC Check #")
         val maxExisting = items.mapNotNull { item ->
-            if (item.title.startsWith(prefix)) {
-                item.title.removePrefix(prefix).toIntOrNull()
-            } else {
-                null
-            }
+            val matched = knownPrefixes.firstOrNull { item.title.startsWith(it) }
+            matched?.let { item.title.removePrefix(it).toIntOrNull() }
         }.maxOrNull() ?: 0
         return maxExisting + 1
     }
@@ -792,10 +816,10 @@ class LeavingCheckRepository(private val context: Context) {
         return currentMinutes >= targetMinutes
     }
 
-    private fun defaultStarterItemsForHome(homeId: String): List<CheckItem> = listOf(
-        CheckItem(homeId = homeId, title = "Herd aus"),
-        CheckItem(homeId = homeId, title = "Fenster geschlossen"),
-        CheckItem(homeId = homeId, title = "Wohnungstür abgeschlossen"),
-        CheckItem(homeId = homeId, title = "Schlüssel & Geldbörse")
+    private fun defaultStarterItemsForHome(homeId: String, strings: AppStrings): List<CheckItem> = listOf(
+        CheckItem(homeId = homeId, title = strings["defaults.starter_1"]),
+        CheckItem(homeId = homeId, title = strings["defaults.starter_2"]),
+        CheckItem(homeId = homeId, title = strings["defaults.starter_3"]),
+        CheckItem(homeId = homeId, title = strings["defaults.starter_4"])
     )
 }

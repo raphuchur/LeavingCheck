@@ -26,6 +26,7 @@ import {
   SharedNfcTagPayload,
   WifiPermissionState,
 } from '../types/leavingCheck';
+import { AppTranslator } from '../utils/i18n';
 import { generateRandomNfcUid } from '../utils/timeFormat';
 import { HomescreenWidgetPreview } from './HomescreenWidgetPreview';
 
@@ -35,6 +36,7 @@ interface HardwareTestBenchProps {
   items: CheckItem[];
   allItems: CheckItem[];
   settings: AppSettingsState;
+  i18n: AppTranslator;
   simulatedCurrentSsid: string | null;
   permissions: WifiPermissionState;
   nfcWriteState: NfcWriteState;
@@ -68,6 +70,7 @@ export function HardwareTestBench({
   items,
   allItems,
   settings,
+  i18n,
   simulatedCurrentSsid,
   permissions,
   nfcWriteState,
@@ -126,6 +129,7 @@ export function HardwareTestBench({
         activeHomeName={activeHome.name}
         hasMultipleHomes={homes.length > 1}
         items={items}
+        i18n={i18n}
         onWidgetClick={onWidgetClick}
       />
 

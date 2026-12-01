@@ -37,10 +37,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.leavingcheck.app.data.CheckItem
-import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Date
-import java.util.Locale
+import com.leavingcheck.app.i18n.LocalAppStrings
 
 @Composable
 fun CheckItemRow(
@@ -51,9 +48,10 @@ fun CheckItemRow(
     onDeleteClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalAppStrings.current
     var menuExpanded by remember { mutableStateOf(false) }
-    val formattedTime = remember(item.lastCheckedTimestamp) {
-        formatGermanTimestamp(item.lastCheckedTimestamp)
+    val formattedTime = remember(item.lastCheckedTimestamp, strings.languageCode) {
+        strings.formatRelativeTimestamp(item.lastCheckedTimestamp)
     }
 
     Card(
@@ -82,7 +80,7 @@ fun CheckItemRow(
                 } else {
                     Icons.Rounded.RadioButtonUnchecked
                 },
-                contentDescription = if (item.isChecked) "Erledigt" else "Offen",
+                contentDescription = if (item.isChecked) strings["item.checked_cd"] else strings["item.unchecked_cd"],
                 tint = if (item.isChecked) {
                     MaterialTheme.colorScheme.secondary
                 } else {
@@ -120,7 +118,7 @@ fun CheckItemRow(
                         )
                         Icon(
                             imageVector = Icons.Rounded.Nfc,
-                            contentDescription = "Mit NFC-Sticker verknüpft",
+                            contentDescription = strings["item.nfc_linked_cd"],
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(15.dp)
                         )
@@ -137,7 +135,7 @@ fun CheckItemRow(
                 IconButton(onClick = { menuExpanded = true }) {
                     Icon(
                         imageVector = Icons.Rounded.MoreVert,
-                        contentDescription = "Optionen"
+                        contentDescription = strings["item.options_cd"]
                     )
                 }
                 DropdownMenu(
@@ -145,7 +143,7 @@ fun CheckItemRow(
                     onDismissRequest = { menuExpanded = false }
                 ) {
                     DropdownMenuItem(
-                        text = { Text("Umbenennen") },
+                        text = { Text(strings["item.menu_rename"]) },
                         leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
                         onClick = {
                             menuExpanded = false
@@ -154,7 +152,7 @@ fun CheckItemRow(
                     )
                     if (!item.nfcTagUid.isNullOrBlank()) {
                         DropdownMenuItem(
-                            text = { Text("NFC-Verknüpfung entfernen") },
+                            text = { Text(strings["item.menu_unlink_nfc"]) },
                             leadingIcon = { Icon(Icons.Rounded.LinkOff, contentDescription = null) },
                             onClick = {
                                 menuExpanded = false
@@ -163,7 +161,7 @@ fun CheckItemRow(
                         )
                     }
                     DropdownMenuItem(
-                        text = { Text("Löschen") },
+                        text = { Text(strings["item.menu_delete"]) },
                         leadingIcon = { Icon(Icons.Rounded.Delete, contentDescription = null) },
                         onClick = {
                             menuExpanded = false
@@ -174,33 +172,4 @@ fun CheckItemRow(
             }
         }
     }
-}
-
-private fun formatGermanTimestamp(timestamp: Long?): String {
-    if (timestamp == null) return "Noch nie geprüft"
-
-    val now = System.currentTimeMillis()
-    val diffMinutes = ((now - timestamp).coerceAtLeast(0L)) / 60_000L
-    if (diffMinutes < 1) return "Gerade eben"
-    if (diffMinutes < 60) return "Vor $diffMinutes Min."
-
-    val targetCal = Calendar.getInstance().apply { timeInMillis = timestamp }
-    val todayCal = Calendar.getInstance().apply { timeInMillis = now }
-    val timeFormat = SimpleDateFormat("HH:mm", Locale.GERMANY)
-    val timeStr = timeFormat.format(Date(timestamp))
-
-    val isToday = targetCal.get(Calendar.YEAR) == todayCal.get(Calendar.YEAR) &&
-        targetCal.get(Calendar.DAY_OF_YEAR) == todayCal.get(Calendar.DAY_OF_YEAR)
-    if (isToday) return "Heute, $timeStr Uhr"
-
-    val yesterdayCal = Calendar.getInstance().apply {
-        timeInMillis = now
-        add(Calendar.DAY_OF_YEAR, -1)
-    }
-    val isYesterday = targetCal.get(Calendar.YEAR) == yesterdayCal.get(Calendar.YEAR) &&
-        targetCal.get(Calendar.DAY_OF_YEAR) == yesterdayCal.get(Calendar.DAY_OF_YEAR)
-    if (isYesterday) return "Gestern, $timeStr Uhr"
-
-    val dateFormat = SimpleDateFormat("dd.MM.yyyy, HH:mm", Locale.GERMANY)
-    return "${dateFormat.format(Date(timestamp))} Uhr"
 }
