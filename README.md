@@ -4,6 +4,8 @@
 
 **LeavingCheck** ist eine schlanke, vollständig offline arbeitende Android-Checklisten-App in **Kotlin**, **Jetpack Compose** und **Material 3**. Sie hilft dir beim Verlassen der Wohnung sicherzugehen, dass Herd, Fenster, Licht oder Wohnungstür erledigt sind – per Fingertipp oder durch kurzes Dranhalten an einen **NFC-Sticker**.
 
+> **Privates Freizeitprojekt:** LeavingCheck ist ein rein privates, nicht-kommerzielles Hobbyprojekt ohne Werbung, Spendenfunktionen oder Gewinnerzielungsabsicht. Nutzung auf eigene Verantwortung (siehe [Haftung, Datenschutz & Lizenz](#privatprojekt-haftung-datenschutz--lizenz)).
+
 ---
 
 ## Inhaltsverzeichnis
@@ -15,6 +17,7 @@
 5. [Einstellungen & automatischer Reset](#einstellungen--automatischer-reset)
 6. [Automatische Versionierung & APK-Build](#automatische-versionierung--apk-build)
 7. [Häufige Fragen & Fehlerbehebung](#häufige-fragen--fehlerbehebung)
+8. [Privatprojekt, Haftung, Datenschutz & Lizenz](#privatprojekt-haftung-datenschutz--lizenz)
 
 ---
 
@@ -40,7 +43,7 @@
 
 ### Weg 1: Fertige APK direkt über GitHub Releases laden (ohne Android Studio)
 
-1. Öffne [github.com/raphuchur/LeavingCheck/releases](https://github.com/raphuchur/LeavingCheck/releases) (bleibt im privaten Repository nur für dich sichtbar).
+1. Öffne [github.com/raphuchur/LeavingCheck/releases](https://github.com/raphuchur/LeavingCheck/releases).
 2. Wähle das neueste Release (`LeavingCheck v1.0.x`) und tippe unter **Assets** direkt auf `leavingCheck_<Version>.apk` (kein Entpacken einer ZIP-Datei nötig).
 3. Tippe die heruntergeladene APK-Datei auf deinem Android-Smartphone an und erlaube bei Bedarf *„Aus dieser Quelle installieren“*.
 4. *(Optional)* Zusätzlich steht jeder Build 30 Tage lang auch im Reiter **Actions** als Workflow-Artifact bereit.
@@ -99,7 +102,7 @@ Ab Android 10 stuft Google den Namen eines verbundenen WLANs (SSID) als standort
 
 - **Dateiname:** Jede erzeugte APK heißt automatisch `leavingCheck_<Version>.apk`.
 - **Automatische Version & Releases in GitHub Actions:**
-  - Bei jedem Push auf `main`/`master` erhöht sich die Version automatisch auf `1.0.<GITHUB_RUN_NUMBER>` und es wird automatisch ein neues Release `v1.0.<GITHUB_RUN_NUMBER>` mit direkt herunterladbarer `leavingCheck_1.0.<GITHUB_RUN_NUMBER>.apk` und automatischen Release-Notes auf der **Releases**-Seite erstellt (im privaten Repo bleiben Releases automatisch privat).
+  - Bei jedem Push auf `main`/`master` erhöht sich die Version automatisch auf `1.0.<GITHUB_RUN_NUMBER>` und es wird automatisch ein neues Release `v1.0.<GITHUB_RUN_NUMBER>` mit direkt herunterladbarer `leavingCheck_1.0.<GITHUB_RUN_NUMBER>.apk` und automatischen Release-Notes auf der **Releases**-Seite erstellt.
   - Beim Pushen eines Git-Tags wie `v1.2.0` übernimmt der Workflow automatisch den Tag-Namen → Release `v1.2.0` mit `leavingCheck_1.2.0.apk`.
 - **Automatische Version lokal:** Ohne übergebene Parameter ermittelt `app/build.gradle.kts` die Commit-Anzahl über `git rev-list --count HEAD` und erzeugt daraus automatisch `versionCode` und `versionName = "1.0.<Commits>"`.
 
@@ -110,3 +113,12 @@ Ab Android 10 stuft Google den Namen eines verbundenen WLANs (SSID) als standort
 - **NFC-Sticker wird nicht erkannt:** Prüfe, ob NFC in den Android-Systemeinstellungen aktiviert ist und der Bildschirm entsperrt ist (Android blockiert NFC-Scans bei gesperrtem Bildschirm aus Sicherheitsgründen).
 - **Aktuelles WLAN wird nicht ausgelesen:** Stelle sicher, dass sowohl die App-Berechtigung *Genauer Standort* als auch der allgemeine Android-**Standort-Schalter (GPS)** in den Schnelleinstellungen aktiviert sind.
 - **Hintergrund-Reset verzögert sich:** Android führt periodische `WorkManager`-Aufgaben frühestens im 15-Minuten-Takt aus. Falls dein Hersteller aggressive Akku-Sparfunktionen nutzt (z. B. Xiaomi/Samsung), stelle LeavingCheck unter *App-Info → Akku* auf **Uneingeschränkt**.
+
+---
+
+## Privatprojekt, Haftung, Datenschutz & Lizenz
+
+- **Reines Privatprojekt:** Dieses Repository wird rein privat und unentgeltlich als Hobbyprojekt gepflegt – ohne geschäftsmäßigen Betrieb, ohne Werbung, ohne Spenden- oder Sponsoring-Angebote und ohne Anspruch auf Support oder Weiterentwicklung.
+- **Haftungsausschluss:** LeavingCheck ist ausschließlich eine persönliche Gedächtnisstütze und ersetzt keine eigene Sorgfaltspflicht. Die Nutzung erfolgt auf eigenes Risiko; es wird keinerlei Gewährleistung oder Haftung übernommen (insbesondere nicht für vergessene Geräte, offene Fenster/Türen, ausbleibende Resets oder sonstige Schäden).
+- **Datenschutz:** LeavingCheck arbeitet zu 100 % offline und überträgt keinerlei Daten an Server oder Dritte. Details zu den lokal genutzten Berechtigungen stehen in der [PRIVACY.md](PRIVACY.md).
+- **Lizenz:** Veröffentlicht unter der [MIT-Lizenz](LICENSE).

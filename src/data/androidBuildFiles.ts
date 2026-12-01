@@ -24,6 +24,8 @@ import icLauncherForegroundXml from '../../app/src/main/res/drawable/ic_launcher
 import icLauncherXml from '../../app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml?raw';
 import icLauncherRoundXml from '../../app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml?raw';
 import readmeMd from '../../README.md?raw';
+import privacyMd from '../../PRIVACY.md?raw';
+import licenseText from '../../LICENSE?raw';
 
 export const ANDROID_BUILD_FILES: AndroidProjectFile[] = [
   {
@@ -191,7 +193,21 @@ export const ANDROID_BUILD_FILES: AndroidProjectFile[] = [
     path: 'README.md',
     category: 'APK-CI-Pipeline',
     language: 'markdown',
-    summary: 'Ausführliche GitHub-Dokumentation für raphuchur/LeavingCheck inkl. Releases, Homescreen-Widget & Karenzzeit',
+    summary: 'Ausführliche GitHub-Dokumentation für raphuchur/LeavingCheck inkl. Privatprojekt-Hinweis, Haftung & Datenschutz',
     content: readmeMd,
+  },
+  {
+    path: 'PRIVACY.md',
+    category: 'APK-CI-Pipeline',
+    language: 'markdown',
+    summary: 'Kompakter Datenschutzhinweis (100 % Offline-Betrieb, lokale WLAN-SSID-Nutzung, reines Privatprojekt)',
+    content: privacyMd,
+  },
+  {
+    path: 'LICENSE',
+    category: 'APK-CI-Pipeline',
+    language: 'markdown',
+    summary: 'MIT-Open-Source-Lizenz inkl. standardisiertem Gewährleistungs- und Haftungsausschluss',
+    content: licenseText,
   },
 ];
