@@ -15,3 +15,9 @@ local.properties
 captures/
 .cxx/
 app/build/
+
+# Android Signing Keystores (niemals ins Repository committen)
+*.jks
+*.keystore
+keystore.properties
+

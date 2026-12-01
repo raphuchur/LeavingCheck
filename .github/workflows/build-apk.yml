@@ -14,6 +14,27 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      - name: Signing-Secrets prüfen
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        shell: bash
+        run: |
+          MISSING=()
+          [ -z "$KEYSTORE_BASE64" ] && MISSING+=("KEYSTORE_BASE64")
+          [ -z "$KEYSTORE_PASSWORD" ] && MISSING+=("KEYSTORE_PASSWORD")
+          [ -z "$KEY_ALIAS" ] && MISSING+=("KEY_ALIAS")
+          [ -z "$KEY_PASSWORD" ] && MISSING+=("KEY_PASSWORD")
+
+          if [ ${#MISSING[@]} -gt 0 ]; then
+            echo "::error::Fehlende GitHub Actions Secrets für die persistente APK-Signierung: ${MISSING[*]}"
+            echo "Bitte hinterlege alle 4 Secrets unter: Settings -> Secrets and variables -> Actions -> New repository secret"
+            echo "Erforderliche Secrets: KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD"
+            exit 1
+          fi
+
       - name: Repository auschecken
         uses: actions/checkout@v4
         with:
@@ -44,33 +65,58 @@ jobs:
         with:
           gradle-version: '8.10.2'
 
-      - name: Debug-APK kompilieren
+      - name: Release-Keystore temporär entschlüsseln
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        shell: bash
+        run: |
+          KEYSTORE_FILE="${RUNNER_TEMP}/leavingcheck-release.jks"
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$KEYSTORE_FILE"
+          chmod 600 "$KEYSTORE_FILE"
+          if [ ! -s "$KEYSTORE_FILE" ]; then
+            echo "::error::KEYSTORE_BASE64 konnte nicht zu einer gültigen Keystore-Datei dekodiert werden."
+            exit 1
+          fi
+
+      - name: Signierte Release-APK kompilieren
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/leavingcheck-release.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: >
-          gradle assembleDebug --no-daemon --stacktrace
+          gradle assembleRelease --no-daemon --stacktrace
           -PappVersionName="${{ steps.version.outputs.version_name }}"
           -PappVersionCode="${{ steps.version.outputs.version_code }}"
 
-      - name: APK-Dateinamen verifizieren
+      - name: Release-APK & Signatur verifizieren
         shell: bash
         run: |
-          EXPECTED="app/build/outputs/apk/debug/leavingCheck_${{ steps.version.outputs.version_name }}.apk"
+          EXPECTED="app/build/outputs/apk/release/leavingCheck_${{ steps.version.outputs.version_name }}.apk"
           if [ ! -f "$EXPECTED" ]; then
-            cp app/build/outputs/apk/debug/*.apk "$EXPECTED"
+            cp app/build/outputs/apk/release/*.apk "$EXPECTED"
           fi
           ls -lh "$EXPECTED"
+
+          APKSIGNER="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -maxdepth 2 -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --print-certs "$EXPECTED"
+          else
+            jarsigner -verify -strict "$EXPECTED"
+          fi
 
       - name: leavingCheck_<Version>.apk als Download-Artefakt hochladen
         uses: actions/upload-artifact@v4
         with:
           name: leavingCheck_${{ steps.version.outputs.version_name }}
-          path: app/build/outputs/apk/debug/leavingCheck_${{ steps.version.outputs.version_name }}.apk
+          path: app/build/outputs/apk/release/leavingCheck_${{ steps.version.outputs.version_name }}.apk
           retention-days: 30
 
       - name: GitHub Release mit direktem APK-Download veröffentlichen
         env:
           GH_TOKEN: ${{ github.token }}
           APP_VERSION: ${{ steps.version.outputs.version_name }}
-          APK_PATH: app/build/outputs/apk/debug/leavingCheck_${{ steps.version.outputs.version_name }}.apk
+          APK_PATH: app/build/outputs/apk/release/leavingCheck_${{ steps.version.outputs.version_name }}.apk
         shell: bash
         run: |
           RELEASE_TAG="v${APP_VERSION}"
@@ -82,3 +128,8 @@ jobs:
               --title "LeavingCheck v${APP_VERSION}" \
               --generate-notes
           fi
+
+      - name: Temporären Keystore sicher löschen
+        if: always()
+        shell: bash
+        run: rm -f "${RUNNER_TEMP}/leavingcheck-release.jks"

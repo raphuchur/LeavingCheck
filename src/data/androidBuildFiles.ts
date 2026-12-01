@@ -5,6 +5,7 @@ import libsVersionsToml from '../../gradle/libs.versions.toml?raw';
 import settingsGradleKts from '../../settings.gradle.kts?raw';
 import rootBuildGradleKts from '../../build.gradle.kts?raw';
 import appBuildGradleKts from '../../app/build.gradle.kts?raw';
+import proguardRulesPro from '../../app/proguard-rules.pro?raw';
 import gradleProperties from '../../gradle.properties?raw';
 import gradleWrapperProperties from '../../gradle/wrapper/gradle-wrapper.properties?raw';
 import androidManifestXml from '../../app/src/main/AndroidManifest.xml?raw';
@@ -29,7 +30,7 @@ export const ANDROID_BUILD_FILES: AndroidProjectFile[] = [
     path: '.github/workflows/build-apk.yml',
     category: 'APK-CI-Pipeline',
     language: 'yaml',
-    summary: 'Automatische Versionierung (1.0.<Run>), APK-Build & privates GitHub Release mit leavingCheck_<Version>.apk',
+    summary: 'Signierter Release-APK-Build (assembleRelease), Fail-Fast-Secret-Prüfung & privates GitHub Release',
     content: buildApkYml,
   },
   {
@@ -57,8 +58,15 @@ export const ANDROID_BUILD_FILES: AndroidProjectFile[] = [
     path: 'app/build.gradle.kts',
     category: 'Gradle & Build',
     language: 'kotlin',
-    summary: 'Automatische Versionierung (Git-Commits/CI) und direkter APK-Name leavingCheck_<Version>.apk',
+    summary: 'Automatische Versionierung, persistente Release-Signierung (CI-Secrets/keystore.properties) & leavingCheck_<Version>.apk',
     content: appBuildGradleKts,
+  },
+  {
+    path: 'app/proguard-rules.pro',
+    category: 'Gradle & Build',
+    language: 'properties',
+    summary: 'ProGuard/R8-Regeln für Release-Builds (Kotlinx Serialization & Homescreen-Widget)',
+    content: proguardRulesPro,
   },
   {
     path: 'gradle.properties',
