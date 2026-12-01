@@ -17,5 +17,12 @@
 -keepclasseswithmembers class com.leavingcheck.app.data.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
+-keep,includedescriptorclasses class com.leavingcheck.app.update.**$$serializer { *; }
+-keepclassmembers class com.leavingcheck.app.update.** {
+    *** Companion;
+}
+-keepclasseswithmembers class com.leavingcheck.app.update.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
 
 -keep class com.leavingcheck.app.widget.LeavingCheckWidgetProvider { *; }

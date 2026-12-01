@@ -11,6 +11,7 @@ import hapticFeedbackHelperKt from '../../app/src/main/java/com/leavingcheck/app
 import wifiSsidReaderKt from '../../app/src/main/java/com/leavingcheck/app/wifi/WifiSsidReader.kt?raw';
 import homeWifiMonitorKt from '../../app/src/main/java/com/leavingcheck/app/wifi/HomeWifiMonitor.kt?raw';
 import homeWifiCheckWorkerKt from '../../app/src/main/java/com/leavingcheck/app/wifi/HomeWifiCheckWorker.kt?raw';
+import appUpdateManagerKt from '../../app/src/main/java/com/leavingcheck/app/update/AppUpdateManager.kt?raw';
 
 export const ANDROID_CORE_KOTLIN_FILES: AndroidProjectFile[] = [
   {
@@ -89,5 +90,12 @@ export const ANDROID_CORE_KOTLIN_FILES: AndroidProjectFile[] = [
     language: 'kotlin',
     summary: 'Periodischer WorkManager-Hintergrundcheck alle 15 Minuten für Heim-WLAN-Rückkehr & Uhrzeit-Reset',
     content: homeWifiCheckWorkerKt,
+  },
+  {
+    path: 'app/src/main/java/com/leavingcheck/app/update/AppUpdateManager.kt',
+    category: 'APK-CI-Pipeline',
+    language: 'kotlin',
+    summary: 'GitHub-Release-Check, SemVer-Vergleich, HTTPS-Allowlist, Streaming-APK-Download, FileProvider-Install & Auto-Cleanup',
+    content: appUpdateManagerKt,
   },
 ];

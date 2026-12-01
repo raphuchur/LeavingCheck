@@ -1,9 +1,11 @@
 package com.leavingcheck.app.viewmodel
 
+import android.content.Intent
 import android.nfc.Tag
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.leavingcheck.app.BuildConfig
 import com.leavingcheck.app.data.AppSettingsState
 import com.leavingcheck.app.data.AppThemeMode
 import com.leavingcheck.app.data.AutoResetEvent
@@ -17,6 +19,12 @@ import com.leavingcheck.app.data.WifiEvaluationOutcome
 import com.leavingcheck.app.nfc.LeavingCheckNfcPayload
 import com.leavingcheck.app.nfc.NfcTagWriter
 import com.leavingcheck.app.nfc.NfcWriteResult
+import com.leavingcheck.app.update.AppUpdateManager
+import com.leavingcheck.app.update.AppUpdateStatus
+import com.leavingcheck.app.update.ReleaseUpdateInfo
+import com.leavingcheck.app.update.UpdateCheckResult
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -45,6 +53,11 @@ sealed interface NfcWriteStatus {
     ) : NfcWriteStatus
 }
 
+sealed interface UpdateInstallAction {
+    data class LaunchInstaller(val intent: Intent) : UpdateInstallAction
+    data class OpenUnknownSourcesSettings(val intent: Intent) : UpdateInstallAction
+}
+
 data class LeavingCheckUiState(
     val homes: List<HomeProfile> = listOf(
         HomeProfile(
@@ -58,7 +71,8 @@ data class LeavingCheckUiState(
     val pendingNewNfcItem: CheckItem? = null,
     val nfcWriteStatus: NfcWriteStatus = NfcWriteStatus.Idle,
     val isLoaded: Boolean = false,
-    val showTutorialReplay: Boolean = false
+    val showTutorialReplay: Boolean = false,
+    val updateStatus: AppUpdateStatus = AppUpdateStatus.Idle
 ) {
     val activeHome: HomeProfile
         get() = homes.firstOrNull { it.id == settings.activeHomeId } ?: homes.first()
@@ -74,25 +88,42 @@ data class LeavingCheckUiState(
         get() = nfcWriteStatus is NfcWriteStatus.ReadyToWrite || nfcWriteStatus is NfcWriteStatus.Writing
     val shouldShowTutorial: Boolean
         get() = (isLoaded && !settings.hasCompletedOnboarding) || showTutorialReplay
+    val shouldShowUpdateBanner: Boolean
+        get() = when (val status = updateStatus) {
+            is AppUpdateStatus.UpdateAvailable ->
+                settings.dismissedUpdateVersion != status.release.versionName
+            is AppUpdateStatus.Downloading,
+            is AppUpdateStatus.ReadyToInstall -> true
+            else -> false
+        }
 }
 
 class LeavingCheckViewModel(
-    private val repository: LeavingCheckRepository
+    private val repository: LeavingCheckRepository,
+    private val updateManager: AppUpdateManager
 ) : ViewModel() {
 
     private val pendingNewNfcItem = MutableStateFlow<CheckItem?>(null)
     private val nfcWriteStatus = MutableStateFlow<NfcWriteStatus>(NfcWriteStatus.Idle)
     private val showTutorialReplay = MutableStateFlow(false)
+    private val updateStatus = MutableStateFlow<AppUpdateStatus>(AppUpdateStatus.Idle)
+
+    private var hasAttemptedStartupUpdateCheck = false
+    private var downloadJob: Job? = null
 
     private val _snackbarMessages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val snackbarMessages: SharedFlow<String> = _snackbarMessages.asSharedFlow()
+
+    private val _installActions = MutableSharedFlow<UpdateInstallAction>(extraBufferCapacity = 2)
+    val installActions: SharedFlow<UpdateInstallAction> = _installActions.asSharedFlow()
 
     val uiState: StateFlow<LeavingCheckUiState> = combine(
         repository.dataFlow,
         pendingNewNfcItem,
         nfcWriteStatus,
-        showTutorialReplay
-    ) { persisted, pendingNfc, writeStatus, tutorialReplay ->
+        showTutorialReplay,
+        updateStatus
+    ) { persisted, pendingNfc, writeStatus, tutorialReplay, currentUpdateStatus ->
         LeavingCheckUiState(
             homes = persisted.homes,
             allItems = persisted.items,
@@ -100,7 +131,8 @@ class LeavingCheckViewModel(
             pendingNewNfcItem = pendingNfc,
             nfcWriteStatus = writeStatus,
             isLoaded = true,
-            showTutorialReplay = tutorialReplay
+            showTutorialReplay = tutorialReplay,
+            updateStatus = currentUpdateStatus
         )
     }.stateIn(
         scope = viewModelScope,
@@ -346,6 +378,200 @@ class LeavingCheckViewModel(
         viewModelScope.launch { repository.markOnboardingCompleted() }
     }
 
+    fun onToggleAutoUpdateCheck(enabled: Boolean) {
+        viewModelScope.launch { repository.setAutoUpdateCheckEnabled(enabled) }
+    }
+
+    fun onMaybeCheckUpdatesOnStartup() {
+        val state = uiState.value
+        if (!state.isLoaded || hasAttemptedStartupUpdateCheck) return
+        hasAttemptedStartupUpdateCheck = true
+
+        viewModelScope.launch {
+            updateManager.cleanupUnusedApks(BuildConfig.VERSION_NAME)
+            if (!state.settings.autoUpdateCheckEnabled) return@launch
+
+            val lastCheck = state.settings.lastUpdateCheckTimestamp ?: 0L
+            val elapsed = System.currentTimeMillis() - lastCheck
+            if (elapsed < AppUpdateManager.AUTO_CHECK_INTERVAL_MS) return@launch
+
+            performUpdateCheck(manual = false)
+        }
+    }
+
+    fun onCheckForUpdatesManual() {
+        if (updateStatus.value is AppUpdateStatus.Checking ||
+            updateStatus.value is AppUpdateStatus.Downloading
+        ) {
+            return
+        }
+        viewModelScope.launch {
+            updateManager.cleanupUnusedApks(BuildConfig.VERSION_NAME)
+            performUpdateCheck(manual = true)
+        }
+    }
+
+    private suspend fun performUpdateCheck(manual: Boolean) {
+        if (manual) {
+            updateStatus.value = AppUpdateStatus.Checking
+        }
+
+        when (val result = updateManager.checkLatestRelease(BuildConfig.VERSION_NAME)) {
+            is UpdateCheckResult.Available -> {
+                repository.recordUpdateCheckTimestamp()
+                val cachedApk = updateManager.findValidCachedApk(result.release.versionName)
+                updateStatus.value = if (cachedApk != null) {
+                    AppUpdateStatus.ReadyToInstall(
+                        release = result.release,
+                        apkFilePath = cachedApk.absolutePath,
+                        needsInstallPermission = !updateManager.canRequestPackageInstalls()
+                    )
+                } else {
+                    AppUpdateStatus.UpdateAvailable(result.release)
+                }
+            }
+
+            is UpdateCheckResult.UpToDate -> {
+                repository.recordUpdateCheckTimestamp()
+                updateManager.clearAllCachedApks()
+                if (manual) {
+                    updateStatus.value = AppUpdateStatus.UpToDate(BuildConfig.VERSION_NAME)
+                }
+            }
+
+            is UpdateCheckResult.Failure -> {
+                if (manual) {
+                    updateStatus.value = AppUpdateStatus.Error(result.message)
+                }
+            }
+        }
+    }
+
+    fun onStartApkDownload(release: ReleaseUpdateInfo) {
+        val existing = updateManager.findValidCachedApk(release.versionName)
+        if (existing != null) {
+            updateStatus.value = AppUpdateStatus.ReadyToInstall(
+                release = release,
+                apkFilePath = existing.absolutePath,
+                needsInstallPermission = !updateManager.canRequestPackageInstalls()
+            )
+            onLaunchApkInstall()
+            return
+        }
+
+        downloadJob?.cancel()
+        downloadJob = viewModelScope.launch {
+            updateStatus.value = AppUpdateStatus.Downloading(
+                release = release,
+                downloadedBytes = 0L,
+                totalBytes = release.apkSizeBytes,
+                progressPercent = 0
+            )
+            try {
+                val downloadResult = updateManager.downloadApk(
+                    release = release,
+                    installedVersionName = BuildConfig.VERSION_NAME
+                ) { downloaded, total, percent ->
+                    updateStatus.value = AppUpdateStatus.Downloading(
+                        release = release,
+                        downloadedBytes = downloaded,
+                        totalBytes = total,
+                        progressPercent = percent
+                    )
+                }
+
+                downloadResult.onSuccess { apkFile ->
+                    val needsPermission = !updateManager.canRequestPackageInstalls()
+                    updateStatus.value = AppUpdateStatus.ReadyToInstall(
+                        release = release,
+                        apkFilePath = apkFile.absolutePath,
+                        needsInstallPermission = needsPermission
+                    )
+                    onLaunchApkInstall()
+                }.onFailure { error ->
+                    updateStatus.value = AppUpdateStatus.Error(
+                        message = error.message ?: "APK-Download fehlgeschlagen.",
+                        fallbackRelease = release
+                    )
+                }
+            } catch (_: CancellationException) {
+                updateManager.clearAllCachedApks()
+                updateStatus.value = AppUpdateStatus.UpdateAvailable(release)
+            }
+        }
+    }
+
+    fun onCancelApkDownload() {
+        downloadJob?.cancel()
+        downloadJob = null
+        val current = updateStatus.value
+        viewModelScope.launch {
+            updateManager.clearAllCachedApks()
+            if (current is AppUpdateStatus.Downloading) {
+                updateStatus.value = AppUpdateStatus.UpdateAvailable(current.release)
+            }
+            _snackbarMessages.tryEmit("Download abgebrochen – temporäre Datei entfernt")
+        }
+    }
+
+    fun onLaunchApkInstall() {
+        val ready = updateStatus.value as? AppUpdateStatus.ReadyToInstall ?: return
+        if (!updateManager.canRequestPackageInstalls()) {
+            updateStatus.value = ready.copy(needsInstallPermission = true)
+            _installActions.tryEmit(
+                UpdateInstallAction.OpenUnknownSourcesSettings(
+                    updateManager.createUnknownSourcesSettingsIntent()
+                )
+            )
+            _snackbarMessages.tryEmit(
+                "Bitte „Aus dieser Quelle zulassen“ aktivieren und danach auf „Jetzt installieren“ tippen"
+            )
+            return
+        }
+
+        val installIntent = updateManager.createInstallApkIntent(ready.apkFilePath)
+        if (installIntent == null) {
+            updateStatus.value = AppUpdateStatus.UpdateAvailable(ready.release)
+            _snackbarMessages.tryEmit("APK-Datei nicht mehr im Cache – bitte erneut laden")
+            return
+        }
+
+        updateStatus.value = ready.copy(needsInstallPermission = false)
+        _installActions.tryEmit(UpdateInstallAction.LaunchInstaller(installIntent))
+    }
+
+    fun onDismissUpdateBanner(versionName: String) {
+        downloadJob?.cancel()
+        downloadJob = null
+        viewModelScope.launch {
+            repository.setDismissedUpdateVersion(versionName)
+            val deleted = updateManager.clearAllCachedApks()
+            val current = updateStatus.value
+            if (current is AppUpdateStatus.ReadyToInstall || current is AppUpdateStatus.Downloading) {
+                val rel = when (current) {
+                    is AppUpdateStatus.ReadyToInstall -> current.release
+                    is AppUpdateStatus.Downloading -> current.release
+                    else -> null
+                }
+                if (rel != null) {
+                    updateStatus.value = AppUpdateStatus.UpdateAvailable(rel)
+                }
+            }
+            if (deleted > 0) {
+                _snackbarMessages.tryEmit("Update ausgeblendet – ungenutzte APK aus Cache gelöscht")
+            }
+        }
+    }
+
+    fun onAppResumed() {
+        val current = updateStatus.value
+        if (current is AppUpdateStatus.ReadyToInstall && current.needsInstallPermission) {
+            if (updateManager.canRequestPackageInstalls()) {
+                updateStatus.value = current.copy(needsInstallPermission = false)
+            }
+        }
+    }
+
     fun onWifiEvaluation(outcome: WifiEvaluationOutcome) {
         when (val event = outcome.resetEvent) {
             is AutoResetEvent.HomeWifiReturn -> {
@@ -367,11 +593,12 @@ class LeavingCheckViewModel(
     }
 
     class Factory(
-        private val repository: LeavingCheckRepository
+        private val repository: LeavingCheckRepository,
+        private val updateManager: AppUpdateManager
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return LeavingCheckViewModel(repository) as T
+            return LeavingCheckViewModel(repository, updateManager) as T
         }
     }
 }

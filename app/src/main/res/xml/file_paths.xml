@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Freigabe ausschließlich für temporäre Update-APKs im App-privaten Cache -->
+    <cache-path
+        name="apk_updates"
+        path="updates/" />
+</paths>

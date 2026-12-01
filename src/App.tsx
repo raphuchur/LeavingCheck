@@ -59,6 +59,13 @@ export default function App() {
     window.setTimeout(() => setPhoneHighlighted(false), 1200);
   };
 
+  const handleSimulateUpdateFromBench = () => {
+    state.simulateUpdateAvailable();
+    setPhoneHighlighted(true);
+    phoneContainerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    window.setTimeout(() => setPhoneHighlighted(false), 1200);
+  };
+
   const handleDownloadZip = async () => {
     setIsExporting(true);
     setExportNotice(null);
@@ -164,6 +171,14 @@ export default function App() {
                 onSelectMinAwayMinutes={state.setMinAwayMinutes}
                 onUpdateDailyTimeReset={state.updateDailyTimeReset}
                 onSelectThemeMode={state.setThemeMode}
+                installedAppVersion={state.installedAppVersion}
+                updateState={state.updateState}
+                onToggleAutoUpdateCheck={state.toggleAutoUpdateCheck}
+                onCheckForUpdates={state.checkForUpdatesManual}
+                onDownloadUpdate={state.startApkDownload}
+                onCancelUpdateDownload={state.cancelApkDownload}
+                onInstallUpdate={state.launchApkInstall}
+                onDismissUpdateBanner={state.dismissUpdateBanner}
                 showTutorial={showTutorial}
                 onOpenTutorial={() => setShowTutorial(true)}
                 onCloseTutorial={() => setShowTutorial(false)}
@@ -195,6 +210,11 @@ export default function App() {
                 onUpdatePermissions={state.setPermissions}
                 onResetDemoData={state.resetDemoData}
                 onOpenTutorial={handleOpenTutorialFromBench}
+                installedAppVersion={state.installedAppVersion}
+                cachedApkBytes={state.cachedApkBytes}
+                onSimulateUpdateAvailable={handleSimulateUpdateFromBench}
+                onSimulateUpdateUpToDate={state.simulateUpdateUpToDate}
+                onSimulateUpdateOfflineError={state.simulateUpdateOfflineError}
               />
             </div>
           </div>

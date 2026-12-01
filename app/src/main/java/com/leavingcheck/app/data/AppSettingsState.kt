@@ -19,5 +19,8 @@ data class AppSettingsState(
     val lastDailyResetDate: String? = null,
     val lastAutoResetTimestamp: Long? = null,
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
-    val hasCompletedOnboarding: Boolean = false
+    val hasCompletedOnboarding: Boolean = false,
+    val autoUpdateCheckEnabled: Boolean = true,
+    val lastUpdateCheckTimestamp: Long? = null,
+    val dismissedUpdateVersion: String? = null
 )

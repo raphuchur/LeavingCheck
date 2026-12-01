@@ -31,6 +31,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -42,7 +43,9 @@ import com.leavingcheck.app.ui.components.NewNfcTagNameDialog
 import com.leavingcheck.app.ui.components.OnboardingTutorialDialog
 import com.leavingcheck.app.ui.components.SettingsBottomSheet
 import com.leavingcheck.app.ui.components.StatusSummaryCard
+import com.leavingcheck.app.ui.components.UpdateBannerCard
 import com.leavingcheck.app.viewmodel.LeavingCheckViewModel
+import com.leavingcheck.app.viewmodel.UpdateInstallAction
 import kotlinx.coroutines.flow.collectLatest
 
 private enum class AppDestination {
@@ -53,6 +56,7 @@ private enum class AppDestination {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainScreen(viewModel: LeavingCheckViewModel) {
+    val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -62,9 +66,27 @@ fun MainScreen(viewModel: LeavingCheckViewModel) {
     var renameTarget by remember { mutableStateOf<CheckItem?>(null) }
     var showSettingsSheet by remember { mutableStateOf(false) }
 
+    LaunchedEffect(uiState.isLoaded) {
+        if (uiState.isLoaded) {
+            viewModel.onMaybeCheckUpdatesOnStartup()
+        }
+    }
+
     LaunchedEffect(viewModel) {
         viewModel.snackbarMessages.collectLatest { message ->
             snackbarHostState.showSnackbar(message)
+        }
+    }
+
+    LaunchedEffect(viewModel, context) {
+        viewModel.installActions.collectLatest { action ->
+            val targetIntent = when (action) {
+                is UpdateInstallAction.LaunchInstaller -> action.intent
+                is UpdateInstallAction.OpenUnknownSourcesSettings -> action.intent
+            }
+            runCatching { context.startActivity(targetIntent) }.onFailure {
+                snackbarHostState.showSnackbar("Android-Installer konnte nicht gestartet werden")
+            }
         }
     }
 
@@ -173,6 +195,19 @@ fun MainScreen(viewModel: LeavingCheckViewModel) {
                             )
                         }
 
+                        if (uiState.shouldShowUpdateBanner) {
+                            item(key = "update_banner_card") {
+                                UpdateBannerCard(
+                                    updateStatus = uiState.updateStatus,
+                                    onDownloadClick = viewModel::onStartApkDownload,
+                                    onCancelDownload = viewModel::onCancelApkDownload,
+                                    onInstallClick = viewModel::onLaunchApkInstall,
+                                    onDismissBanner = viewModel::onDismissUpdateBanner,
+                                    modifier = Modifier.padding(bottom = 4.dp)
+                                )
+                            }
+                        }
+
                         items(items = uiState.items, key = { it.id }) { item ->
                             CheckItemRow(
                                 item = item,
@@ -251,6 +286,7 @@ fun MainScreen(viewModel: LeavingCheckViewModel) {
             homes = uiState.homes,
             activeHomeId = uiState.activeHome.id,
             settings = uiState.settings,
+            updateStatus = uiState.updateStatus,
             onSelectHome = viewModel::onSelectHome,
             onAddHome = viewModel::onAddHome,
             onDeleteHome = viewModel::onDeleteHome,
@@ -260,6 +296,11 @@ fun MainScreen(viewModel: LeavingCheckViewModel) {
             onSelectMinAwayMinutes = viewModel::onSelectMinAwayMinutes,
             onUpdateDailyTimeReset = viewModel::onUpdateDailyTimeReset,
             onSelectThemeMode = viewModel::onSelectThemeMode,
+            onToggleAutoUpdateCheck = viewModel::onToggleAutoUpdateCheck,
+            onCheckForUpdates = viewModel::onCheckForUpdatesManual,
+            onDownloadUpdate = viewModel::onStartApkDownload,
+            onCancelUpdateDownload = viewModel::onCancelApkDownload,
+            onInstallUpdate = viewModel::onLaunchApkInstall,
             onRestartTutorial = {
                 showSettingsSheet = false
                 viewModel.onOpenTutorial()

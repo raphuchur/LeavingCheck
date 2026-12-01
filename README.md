@@ -1,6 +1,6 @@
 # LeavingCheck
 
-Schlanke, 100 % offline arbeitende Android-Checklisten-App für den Moment vor dem Verlassen der Wohnung – per Fingertipp oder **NFC-Sticker**.
+Schlanke, lokal arbeitende Android-Checklisten-App für den Moment vor dem Verlassen der Wohnung – per Fingertipp oder **NFC-Sticker**.
 
 > **Download (Android APK):**
 >
@@ -17,7 +17,8 @@ Schlanke, 100 % offline arbeitende Android-Checklisten-App für den Moment vor d
 - **Mehrere Zuhause & Heim-WLANs:** Eigene Checklisten für z. B. *Mein Zuhause* und *Bei Freundin* mit automatischem Wechsel per WLAN oder NFC.
 - **Automatischer Reset mit Karenzzeit:** Setzt beim Heimkommen ins jeweilige Heim-WLAN automatisch zurück (Standard: erst ab 10 Min. Abwesenheit) – optional zusätzlich täglich zu einer festen Uhrzeit.
 - **Homescreen-Widget (2×1 bis 4×2):** Zeigt Status, letzte Prüfzeit und offene Punkte direkt auf dem Startbildschirm.
-- **100 % lokal:** Keine Cloud, keine Accounts, kein Tracking. System-, Hell- und Dunkelmodus integriert.
+- **Integrierte GitHub-Updates:** Prüft auf Wunsch max. 1× täglich (oder manuell in den Einstellungen) auf neue GitHub-Releases, lädt die APK direkt in der App und löscht nicht mehr benötigte APK-Dateien automatisch aus dem Cache.
+- **Lokal & datensparsam:** Keine Cloud, keine Accounts, kein Tracking. System-, Hell- und Dunkelmodus integriert.
 
 ---
 

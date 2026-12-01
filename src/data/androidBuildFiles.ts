@@ -9,6 +9,7 @@ import proguardRulesPro from '../../app/proguard-rules.pro?raw';
 import gradleProperties from '../../gradle.properties?raw';
 import gradleWrapperProperties from '../../gradle/wrapper/gradle-wrapper.properties?raw';
 import androidManifestXml from '../../app/src/main/AndroidManifest.xml?raw';
+import filePathsXml from '../../app/src/main/res/xml/file_paths.xml?raw';
 import nfcTechFilterXml from '../../app/src/main/res/xml/nfc_tech_filter.xml?raw';
 import widgetInfoXml from '../../app/src/main/res/xml/leaving_check_widget_info.xml?raw';
 import widgetLayoutXml from '../../app/src/main/res/layout/widget_leaving_check.xml?raw';
@@ -88,8 +89,15 @@ export const ANDROID_BUILD_FILES: AndroidProjectFile[] = [
     path: 'app/src/main/AndroidManifest.xml',
     category: 'Manifest & Ressourcen',
     language: 'xml',
-    summary: 'NFC-, WLAN- & Standort-Berechtigungen, singleTop NFC-Intent-Filter und Homescreen-Widget-Receiver',
+    summary: 'NFC-, WLAN-, Standort-, Internet- & Update-Install-Berechtigungen, FileProvider und Widget-Receiver',
     content: androidManifestXml,
+  },
+  {
+    path: 'app/src/main/res/xml/file_paths.xml',
+    category: 'Manifest & Ressourcen',
+    language: 'xml',
+    summary: 'Abgeschottete FileProvider-Pfadfreigabe ausschließlich für cache/updates/ (APK-Installer)',
+    content: filePathsXml,
   },
   {
     path: 'app/src/main/res/xml/nfc_tech_filter.xml',

@@ -21,7 +21,8 @@ import com.leavingcheck.app.wifi.HomeWifiMonitor
 class MainActivity : ComponentActivity() {
 
     private val viewModel: LeavingCheckViewModel by viewModels {
-        LeavingCheckViewModel.Factory((application as LeavingCheckApplication).repository)
+        val app = application as LeavingCheckApplication
+        LeavingCheckViewModel.Factory(app.repository, app.updateManager)
     }
 
     private var nfcAdapter: NfcAdapter? = null
@@ -56,6 +57,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         enableNfcForegroundDispatch()
         homeWifiMonitor.start()
+        viewModel.onAppResumed()
     }
 
     override fun onPause() {

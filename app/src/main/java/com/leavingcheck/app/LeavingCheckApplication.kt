@@ -2,16 +2,32 @@ package com.leavingcheck.app
 
 import android.app.Application
 import com.leavingcheck.app.data.LeavingCheckRepository
+import com.leavingcheck.app.update.AppUpdateManager
 import com.leavingcheck.app.wifi.HomeWifiWorkScheduler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 class LeavingCheckApplication : Application() {
 
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     lateinit var repository: LeavingCheckRepository
+        private set
+
+    lateinit var updateManager: AppUpdateManager
         private set
 
     override fun onCreate() {
         super.onCreate()
         repository = LeavingCheckRepository(this)
+        updateManager = AppUpdateManager(this)
         HomeWifiWorkScheduler.schedule(this)
+
+        // Bereits installierte, abgebrochene oder über 24 Std. alte Update-APKs sofort aufräumen
+        appScope.launch {
+            updateManager.cleanupUnusedApks(BuildConfig.VERSION_NAME)
+        }
     }
 }

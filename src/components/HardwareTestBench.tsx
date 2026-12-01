@@ -2,7 +2,9 @@ import { useState } from 'react';
 import {
   AlarmClock,
   BookOpen,
+  CheckCircle2,
   Clock,
+  Download,
   Footprints,
   Home,
   Nfc,
@@ -53,6 +55,11 @@ interface HardwareTestBenchProps {
   onUpdatePermissions: (next: WifiPermissionState) => void;
   onResetDemoData: () => void;
   onOpenTutorial: () => void;
+  installedAppVersion: string;
+  cachedApkBytes: number;
+  onSimulateUpdateAvailable: () => void;
+  onSimulateUpdateUpToDate: () => void;
+  onSimulateUpdateOfflineError: () => void;
 }
 
 export function HardwareTestBench({
@@ -78,6 +85,11 @@ export function HardwareTestBench({
   onUpdatePermissions,
   onResetDemoData,
   onOpenTutorial,
+  installedAppVersion,
+  cachedApkBytes,
+  onSimulateUpdateAvailable,
+  onSimulateUpdateUpToDate,
+  onSimulateUpdateOfflineError,
 }: HardwareTestBenchProps) {
   const [customUid, setCustomUid] = useState('');
 
@@ -407,6 +419,73 @@ export function HardwareTestBench({
             />
             <span>Hintergrund-Standort (WorkManager)</span>
           </label>
+        </div>
+      </section>
+
+      {/* Section 2.5: GitHub Releases Update & APK Cache Cleanup Simulator */}
+      <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+        <div>
+          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-50">
+            Update-Check (GitHub Releases) &amp; APK-Cache testen
+          </h2>
+          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+            Simuliere ein neues GitHub-Release, um Banner, direkten APK-Download, Installation und
+            automatische Cache-Löschung in der App-Vorschau zu testen.
+          </p>
+        </div>
+
+        <div className="mt-3.5 flex flex-wrap items-center gap-x-2 gap-y-1 border-y border-slate-100 py-2.5 text-xs text-slate-600 tabular-nums dark:border-slate-800 dark:text-slate-300">
+          <span>
+            Installiert:{' '}
+            <strong className="font-mono text-slate-900 dark:text-slate-100">
+              v{installedAppVersion}
+            </strong>
+          </span>
+          <span aria-hidden="true">·</span>
+          <span>
+            Update-Cache:{' '}
+            <strong className="font-mono text-slate-900 dark:text-slate-100">
+              {cachedApkBytes > 0
+                ? `${(cachedApkBytes / (1024 * 1024)).toFixed(1).replace('.', ',')} MB`
+                : '0 MB (leer)'}
+            </strong>
+          </span>
+          <span aria-hidden="true">·</span>
+          <span>
+            Auto-Check (24h):{' '}
+            <strong className="text-slate-900 dark:text-slate-100">
+              {settings.autoUpdateCheckEnabled ? 'Aktiv' : 'Aus'}
+            </strong>
+          </span>
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={onSimulateUpdateAvailable}
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-medium text-blue-900 transition-colors hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-100 dark:hover:bg-blue-950"
+          >
+            <Download className="h-3.5 w-3.5" />
+            <span>Neues GitHub-Release simulieren</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onSimulateUpdateUpToDate}
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-800 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
+          >
+            <CheckCircle2 className="h-3.5 w-3.5" />
+            <span>Bereits aktuell</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onSimulateUpdateOfflineError}
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-800 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
+          >
+            <WifiOff className="h-3.5 w-3.5" />
+            <span>Offline-Fehler</span>
+          </button>
         </div>
       </section>
 

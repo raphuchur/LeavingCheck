@@ -3,9 +3,11 @@ import {
   ActivityLogEntry,
   AppSettingsState,
   AppThemeMode,
+  AppUpdateState,
   CheckItem,
   HomeProfile,
   NfcWriteState,
+  ReleaseUpdateInfo,
   SharedNfcTagPayload,
   WifiPermissionState,
 } from '../types/leavingCheck';
@@ -110,7 +112,40 @@ const DEFAULT_SETTINGS: AppSettingsState = {
   lastDailyResetDate: null,
   lastAutoResetTimestamp: null,
   themeMode: 'system',
+  autoUpdateCheckEnabled: true,
+  lastUpdateCheckTimestamp: null,
+  dismissedUpdateVersion: null,
 };
+
+const INITIAL_APP_VERSION = '1.0.12';
+const SIMULATED_LATEST_RELEASE: ReleaseUpdateInfo = {
+  versionName: '1.0.15',
+  tagName: 'v1.0.15',
+  releaseName: 'LeavingCheck v1.0.15',
+  releaseNotes: 'Verbesserte NFC-v2-Erkennung, stabilerer WLAN-Check und neues 5-Schritte-Tutorial.',
+  apkFileName: 'leavingCheck_1.0.15.apk',
+  apkSizeBytes: Math.round(7.4 * 1024 * 1024),
+  htmlUrl: 'https://github.com/raphuchur/LeavingCheck/releases',
+};
+
+function compareSemVer(a: string, b: string): number {
+  const toParts = (raw: string) =>
+    raw
+      .trim()
+      .replace(/^v/i, '')
+      .split('-')[0]
+      .split('.')
+      .map((s) => Number.parseInt(s, 10) || 0);
+  const pa = toParts(a);
+  const pb = toParts(b);
+  const len = Math.max(pa.length, pb.length);
+  for (let i = 0; i < len; i += 1) {
+    const va = pa[i] ?? 0;
+    const vb = pb[i] ?? 0;
+    if (va !== vb) return va > vb ? 1 : -1;
+  }
+  return 0;
+}
 
 function createId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -250,8 +285,12 @@ export function useLeavingCheckState() {
     () => typeof window !== 'undefined' && 'NDEFReader' in window
   );
   const [webNfcActive, setWebNfcActive] = useState<boolean>(false);
+  const [installedAppVersion, setInstalledAppVersion] = useState<string>(INITIAL_APP_VERSION);
+  const [updateState, setUpdateState] = useState<AppUpdateState>({ status: 'idle' });
+  const [cachedApkBytes, setCachedApkBytes] = useState<number>(0);
 
   const snackbarTimerRef = useRef<number | null>(null);
+  const downloadIntervalRef = useRef<number | null>(null);
   const homesRef = useRef<HomeProfile[]>(homes);
   const itemsRef = useRef<CheckItem[]>(allItems);
   const settingsRef = useRef<AppSettingsState>(settings);
@@ -295,6 +334,14 @@ export function useLeavingCheckState() {
       // Ignore quota errors
     }
   }, [settings]);
+
+  useEffect(() => {
+    return () => {
+      if (downloadIntervalRef.current !== null) {
+        window.clearInterval(downloadIntervalRef.current);
+      }
+    };
+  }, []);
 
   const showSnackbar = useCallback((message: string) => {
     setSnackbarMessage(message);
@@ -1113,16 +1160,255 @@ export function useLeavingCheckState() {
     }
   }, [handleNfcScan, showSnackbar, webNfcSupported]);
 
+  const toggleAutoUpdateCheck = useCallback(
+    (enabled: boolean) => {
+      setSettings((prev) => ({ ...prev, autoUpdateCheckEnabled: enabled }));
+      appendLog(
+        'update',
+        `Automatische Update-Prüfung (1× täglich) ${enabled ? 'aktiviert' : 'deaktiviert'}`
+      );
+    },
+    [appendLog]
+  );
+
+  const clearDownloadTimer = useCallback(() => {
+    if (downloadIntervalRef.current !== null) {
+      window.clearInterval(downloadIntervalRef.current);
+      downloadIntervalRef.current = null;
+    }
+  }, []);
+
+  const checkForUpdatesManual = useCallback(async () => {
+    clearDownloadTimer();
+    setUpdateState({ status: 'checking' });
+    appendLog('update', 'Prüfe GitHub Releases für raphuchur/LeavingCheck …');
+
+    try {
+      const response = await fetch(
+        'https://api.github.com/repos/raphuchur/LeavingCheck/releases/latest',
+        { headers: { Accept: 'application/vnd.github+json' } }
+      );
+      const now = Date.now();
+      setSettings((prev) => ({ ...prev, lastUpdateCheckTimestamp: now }));
+
+      if (response.status === 404) {
+        setCachedApkBytes(0);
+        setUpdateState({ status: 'upToDate', currentVersion: installedAppVersion });
+        appendLog('update', 'Noch kein öffentliches GitHub-Release gefunden (aktueller Stand)');
+        return;
+      }
+
+      if (!response.ok) {
+        setUpdateState({
+          status: 'error',
+          message:
+            response.status === 403 || response.status === 429
+              ? 'GitHub-Abfragelimit erreicht. Nutze alternativ den Simulator rechts.'
+              : `GitHub-Antwort HTTP ${response.status} (Repo noch privat oder nicht erreichbar).`,
+        });
+        return;
+      }
+
+      const data = (await response.json()) as {
+        tag_name?: string;
+        name?: string;
+        body?: string;
+        html_url?: string;
+        assets?: { name?: string; size?: number }[];
+      };
+
+      const remoteVersion = (data.tag_name ?? '').replace(/^v/i, '').trim();
+      if (remoteVersion && compareSemVer(remoteVersion, installedAppVersion) > 0) {
+        const apkAsset =
+          data.assets?.find((a) => a.name?.toLowerCase().endsWith('.apk')) ?? null;
+        const release: ReleaseUpdateInfo = {
+          versionName: remoteVersion,
+          tagName: data.tag_name ?? `v${remoteVersion}`,
+          releaseName: data.name || `LeavingCheck v${remoteVersion}`,
+          releaseNotes:
+            (data.body ?? '')
+              .split('\n')
+              .map((l) => l.replace(/^[#*-]\s*/, '').trim())
+              .filter(Boolean)
+              .slice(0, 2)
+              .join(' · ')
+              .slice(0, 160) || 'Neue Version auf GitHub verfügbar.',
+          apkFileName: apkAsset?.name ?? `leavingCheck_${remoteVersion}.apk`,
+          apkSizeBytes: apkAsset?.size ?? SIMULATED_LATEST_RELEASE.apkSizeBytes,
+          htmlUrl:
+            data.html_url && data.html_url.startsWith('https://github.com/')
+              ? data.html_url
+              : SIMULATED_LATEST_RELEASE.htmlUrl,
+        };
+        setSettings((prev) => ({ ...prev, dismissedUpdateVersion: null }));
+        setUpdateState({ status: 'available', release });
+        appendLog('update', `Neues GitHub-Release v${remoteVersion} gefunden`);
+      } else {
+        setCachedApkBytes(0);
+        setUpdateState({ status: 'upToDate', currentVersion: installedAppVersion });
+        appendLog('update', `LeavingCheck v${installedAppVersion} ist aktuell (Cache: 0 Bytes)`);
+      }
+    } catch {
+      setUpdateState({
+        status: 'error',
+        message: 'GitHub derzeit nicht erreichbar (offline oder blockiert).',
+      });
+      appendLog('update', 'Update-Check fehlgeschlagen (keine Verbindung)');
+    }
+  }, [appendLog, clearDownloadTimer, installedAppVersion]);
+
+  const simulateUpdateAvailable = useCallback(() => {
+    clearDownloadTimer();
+    const now = Date.now();
+    const nextRelease =
+      compareSemVer(SIMULATED_LATEST_RELEASE.versionName, installedAppVersion) > 0
+        ? SIMULATED_LATEST_RELEASE
+        : {
+            ...SIMULATED_LATEST_RELEASE,
+            versionName: '1.0.16',
+            tagName: 'v1.0.16',
+            releaseName: 'LeavingCheck v1.0.16',
+            apkFileName: 'leavingCheck_1.0.16.apk',
+          };
+    setSettings((prev) => ({
+      ...prev,
+      lastUpdateCheckTimestamp: now,
+      dismissedUpdateVersion: null,
+    }));
+    setUpdateState({ status: 'available', release: nextRelease });
+    appendLog(
+      'update',
+      `Simuliertes GitHub-Release v${nextRelease.versionName} erkannt → Update-Banner angezeigt`
+    );
+  }, [appendLog, clearDownloadTimer, installedAppVersion]);
+
+  const simulateUpdateUpToDate = useCallback(() => {
+    clearDownloadTimer();
+    setCachedApkBytes(0);
+    setSettings((prev) => ({ ...prev, lastUpdateCheckTimestamp: Date.now() }));
+    setUpdateState({ status: 'upToDate', currentVersion: installedAppVersion });
+    showSnackbar(`LeavingCheck v${installedAppVersion} ist aktuell`);
+    appendLog('update', `Update-Check: v${installedAppVersion} aktuell · Cache bereinigt (0 MB)`);
+  }, [appendLog, clearDownloadTimer, installedAppVersion, showSnackbar]);
+
+  const simulateUpdateOfflineError = useCallback(() => {
+    clearDownloadTimer();
+    setUpdateState({
+      status: 'error',
+      message: 'Keine Internetverbindung – GitHub derzeit nicht erreichbar.',
+    });
+    appendLog('update', 'Update-Check: Offline-Fehler simuliert (Checkliste bleibt unberührt)');
+  }, [appendLog, clearDownloadTimer]);
+
+  const startApkDownload = useCallback(
+    (release: ReleaseUpdateInfo) => {
+      clearDownloadTimer();
+      setCachedApkBytes(0);
+      const totalBytes = release.apkSizeBytes;
+      let progress = 0;
+
+      setUpdateState({
+        status: 'downloading',
+        release,
+        downloadedBytes: 0,
+        totalBytes,
+        progressPercent: 0,
+      });
+      appendLog(
+        'update',
+        `Cache geleert → lade ${release.apkFileName} direkt aus GitHub Releases …`
+      );
+
+      downloadIntervalRef.current = window.setInterval(() => {
+        progress = Math.min(100, progress + 12);
+        const downloaded = Math.round((totalBytes * progress) / 100);
+        setCachedApkBytes(downloaded);
+
+        if (progress >= 100) {
+          clearDownloadTimer();
+          setUpdateState({ status: 'readyToInstall', release });
+          showSnackbar(`Update v${release.versionName} bereit – Android-Installer startklar`);
+          appendLog(
+            'update',
+            `APK v${release.versionName} im Cache (${(totalBytes / (1024 * 1024)).toFixed(1)} MB) geprüft & bereit für FileProvider-Installer`
+          );
+        } else {
+          setUpdateState({
+            status: 'downloading',
+            release,
+            downloadedBytes: downloaded,
+            totalBytes,
+            progressPercent: progress,
+          });
+        }
+      }, 200);
+    },
+    [appendLog, clearDownloadTimer, showSnackbar]
+  );
+
+  const cancelApkDownload = useCallback(() => {
+    clearDownloadTimer();
+    setCachedApkBytes(0);
+    setUpdateState((prev) =>
+      prev.status === 'downloading' ? { status: 'available', release: prev.release } : prev
+    );
+    showSnackbar('Download abgebrochen – temporäre APK gelöscht');
+    appendLog('update', 'Download abgebrochen → .part-Datei sofort aus Cache gelöscht (0 MB)');
+  }, [appendLog, clearDownloadTimer, showSnackbar]);
+
+  const launchApkInstall = useCallback(() => {
+    if (updateState.status !== 'readyToInstall') return;
+    const targetVersion = updateState.release.versionName;
+    setInstalledAppVersion(targetVersion);
+    setCachedApkBytes(0);
+    setUpdateState({ status: 'upToDate', currentVersion: targetVersion });
+    showSnackbar(
+      `✓ v${targetVersion} installiert – Update-APK automatisch aus Cache gelöscht`
+    );
+    appendLog(
+      'update',
+      `Android-Installer abgeschlossen (v${targetVersion}) → cleanupUnusedApks() löschte APK (Cache: 0 MB)`
+    );
+  }, [appendLog, showSnackbar, updateState]);
+
+  const dismissUpdateBanner = useCallback(
+    (versionName: string) => {
+      clearDownloadTimer();
+      const hadCachedApk = cachedApkBytes > 0;
+      setCachedApkBytes(0);
+      setSettings((prev) => ({ ...prev, dismissedUpdateVersion: versionName }));
+      setUpdateState((prev) =>
+        prev.status === 'readyToInstall' || prev.status === 'downloading'
+          ? { status: 'available', release: prev.release }
+          : prev
+      );
+      if (hadCachedApk) {
+        showSnackbar('Update ausgeblendet – ungenutzte APK aus Cache gelöscht');
+        appendLog(
+          'update',
+          `Banner für v${versionName} ausgeblendet → ungenutzte Cache-APK gelöscht (0 MB)`
+        );
+      } else {
+        appendLog('update', `Update-Banner für v${versionName} ausgeblendet`);
+      }
+    },
+    [appendLog, cachedApkBytes, clearDownloadTimer, showSnackbar]
+  );
+
   const resetDemoData = useCallback(() => {
+    clearDownloadTimer();
     setHomes(DEFAULT_HOMES);
     setAllItems(DEFAULT_STARTER_ITEMS);
     setSettings(DEFAULT_SETTINGS);
     setSimulatedCurrentSsid(DEFAULT_HOMES[0].wifiSsids[0]);
     setPendingNewNfcItem(null);
     setNfcWriteState({ status: 'idle' });
+    setInstalledAppVersion(INITIAL_APP_VERSION);
+    setUpdateState({ status: 'idle' });
+    setCachedApkBytes(0);
     showSnackbar('Beispiel-Zuhause & Checklisten wiederhergestellt');
     appendLog('reset', 'Demo-Daten zurückgesetzt (Mein Zuhause + Bei Freundin)');
-  }, [appendLog, showSnackbar]);
+  }, [appendLog, clearDownloadTimer, showSnackbar]);
 
   return {
     homes,
@@ -1139,6 +1425,9 @@ export function useLeavingCheckState() {
     activityLog,
     webNfcSupported,
     webNfcActive,
+    installedAppVersion,
+    updateState,
+    cachedApkBytes,
     selectHome,
     addHome,
     deleteHome,
@@ -1160,6 +1449,15 @@ export function useLeavingCheckState() {
     setMinAwayMinutes,
     updateDailyTimeReset,
     setThemeMode,
+    toggleAutoUpdateCheck,
+    checkForUpdatesManual,
+    simulateUpdateAvailable,
+    simulateUpdateUpToDate,
+    simulateUpdateOfflineError,
+    startApkDownload,
+    cancelApkDownload,
+    launchApkInstall,
+    dismissUpdateBanner,
     switchSimulatedNetwork,
     triggerWorkManagerCheck,
     simulateShortTrashTrip,

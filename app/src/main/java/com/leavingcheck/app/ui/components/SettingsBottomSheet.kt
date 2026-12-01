@@ -24,20 +24,25 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.InstallMobile
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -60,7 +65,13 @@ import com.leavingcheck.app.BuildConfig
 import com.leavingcheck.app.data.AppSettingsState
 import com.leavingcheck.app.data.AppThemeMode
 import com.leavingcheck.app.data.HomeProfile
+import com.leavingcheck.app.update.AppUpdateManager
+import com.leavingcheck.app.update.AppUpdateStatus
+import com.leavingcheck.app.update.ReleaseUpdateInfo
 import com.leavingcheck.app.wifi.WifiSsidReader
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 private const val GITHUB_REPO_URL = "https://github.com/raphuchur/LeavingCheck"
 private val MIN_AWAY_PRESETS = listOf(0, 5, 10, 15, 30, 60)
@@ -72,6 +83,7 @@ fun SettingsBottomSheet(
     homes: List<HomeProfile>,
     activeHomeId: String,
     settings: AppSettingsState,
+    updateStatus: AppUpdateStatus,
     onSelectHome: (String) -> Unit,
     onAddHome: (name: String, initialSsid: String?, addStarterItems: Boolean) -> Unit,
     onDeleteHome: (String) -> Unit,
@@ -81,6 +93,11 @@ fun SettingsBottomSheet(
     onSelectMinAwayMinutes: (Int) -> Unit,
     onUpdateDailyTimeReset: (Boolean, String?) -> Unit,
     onSelectThemeMode: (AppThemeMode) -> Unit,
+    onToggleAutoUpdateCheck: (Boolean) -> Unit,
+    onCheckForUpdates: () -> Unit,
+    onDownloadUpdate: (ReleaseUpdateInfo) -> Unit,
+    onCancelUpdateDownload: () -> Unit,
+    onInstallUpdate: () -> Unit,
     onRestartTutorial: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -566,7 +583,191 @@ fun SettingsBottomSheet(
                 }
             }
 
-            // 6. GitHub-Link & Version
+            HorizontalDivider()
+
+            // 6. App-Updates über GitHub Releases
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "App-Updates (GitHub Releases)",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+
+                val lastCheckLabel = settings.lastUpdateCheckTimestamp?.let { ts ->
+                    val formatted = SimpleDateFormat("dd.MM., HH:mm", Locale.GERMANY).format(Date(ts))
+                    "Zuletzt geprüft: $formatted Uhr"
+                } ?: "Noch nicht geprüft"
+
+                Text(
+                    text = "Installierte Version: v${BuildConfig.VERSION_NAME} · $lastCheckLabel",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                SettingToggleRow(
+                    title = "Automatisch nach Updates suchen",
+                    description = "Prüft beim App-Start max. 1× täglich auf neue GitHub-Releases. Nicht mehr benötigte APKs werden automatisch aus dem Cache gelöscht.",
+                    checked = settings.autoUpdateCheckEnabled,
+                    onCheckedChange = onToggleAutoUpdateCheck
+                )
+
+                when (updateStatus) {
+                    is AppUpdateStatus.Checking -> {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp
+                            )
+                            Text(
+                                text = "Suche nach neuem GitHub-Release …",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    is AppUpdateStatus.UpToDate -> {
+                        Text(
+                            text = "✓ LeavingCheck v${updateStatus.currentVersion} ist auf dem neuesten Stand.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+
+                    is AppUpdateStatus.UpdateAvailable -> {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                            )
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "Neue Version v${updateStatus.release.versionName} verfügbar",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                                Text(
+                                    text = updateStatus.release.releaseNotes,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Button(
+                                        onClick = { onDownloadUpdate(updateStatus.release) },
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Download,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text("  APK laden")
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            val target = updateStatus.release.htmlUrl
+                                            if (AppUpdateManager.isAllowedGitHubUrl(target)) {
+                                                context.startActivity(
+                                                    Intent(Intent.ACTION_VIEW, Uri.parse(target))
+                                                )
+                                            }
+                                        }
+                                    ) {
+                                        Text("GitHub")
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    is AppUpdateStatus.Downloading -> {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            val pct = updateStatus.progressPercent?.let { "$it %" } ?: "Lädt …"
+                            val sizeInfo = if (updateStatus.totalBytes > 0L) {
+                                "${formatBytesMb(updateStatus.downloadedBytes)} / ${formatBytesMb(updateStatus.totalBytes)}"
+                            } else {
+                                formatBytesMb(updateStatus.downloadedBytes)
+                            }
+                            Text(
+                                text = "Lade v${updateStatus.release.versionName}: $pct · $sizeInfo",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            if (updateStatus.progressPercent != null) {
+                                LinearProgressIndicator(
+                                    progress = { (updateStatus.progressPercent / 100f).coerceIn(0f, 1f) },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            } else {
+                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            }
+                            OutlinedButton(
+                                onClick = onCancelUpdateDownload,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Download abbrechen")
+                            }
+                        }
+                    }
+
+                    is AppUpdateStatus.ReadyToInstall -> {
+                        Button(
+                            onClick = onInstallUpdate,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(
+                                Icons.Rounded.InstallMobile,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                if (updateStatus.needsInstallPermission) {
+                                    "  Installation aus dieser Quelle erlauben"
+                                } else {
+                                    "  Update v${updateStatus.release.versionName} installieren"
+                                }
+                            )
+                        }
+                    }
+
+                    is AppUpdateStatus.Error -> {
+                        Text(
+                            text = updateStatus.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+
+                    AppUpdateStatus.Idle -> Unit
+                }
+
+                if (updateStatus !is AppUpdateStatus.Downloading && updateStatus !is AppUpdateStatus.Checking) {
+                    OutlinedButton(
+                        onClick = onCheckForUpdates,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.SystemUpdate, contentDescription = null)
+                        Text("  Nach Updates suchen")
+                    }
+                }
+            }
+
+            HorizontalDivider()
+
+            // 7. GitHub-Link & Version
             OutlinedButton(
                 onClick = {
                     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(GITHUB_REPO_URL))

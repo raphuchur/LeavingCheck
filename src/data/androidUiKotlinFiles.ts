@@ -7,6 +7,7 @@ import statusSummaryCardKt from '../../app/src/main/java/com/leavingcheck/app/ui
 import checkItemRowKt from '../../app/src/main/java/com/leavingcheck/app/ui/components/CheckItemRow.kt?raw';
 import checkDialogsKt from '../../app/src/main/java/com/leavingcheck/app/ui/components/CheckDialogs.kt?raw';
 import onboardingTutorialDialogKt from '../../app/src/main/java/com/leavingcheck/app/ui/components/OnboardingTutorialDialog.kt?raw';
+import updateBannerCardKt from '../../app/src/main/java/com/leavingcheck/app/ui/components/UpdateBannerCard.kt?raw';
 import settingsBottomSheetKt from '../../app/src/main/java/com/leavingcheck/app/ui/components/SettingsBottomSheet.kt?raw';
 import mainScreenKt from '../../app/src/main/java/com/leavingcheck/app/ui/screens/MainScreen.kt?raw';
 import nfcTagWriterScreenKt from '../../app/src/main/java/com/leavingcheck/app/ui/screens/NfcTagWriterScreen.kt?raw';
@@ -62,6 +63,13 @@ export const ANDROID_UI_KOTLIN_FILES: AndroidProjectFile[] = [
     language: 'kotlin',
     summary: 'Kompaktes 5-Schritte-Erststart-Tutorial als Material-3-Karten-Modal (jederzeit überspringbar & neu startbar)',
     content: onboardingTutorialDialogKt,
+  },
+  {
+    path: 'app/src/main/java/com/leavingcheck/app/ui/components/UpdateBannerCard.kt',
+    category: 'ViewModel & UI',
+    language: 'kotlin',
+    summary: 'Dezentes, wegklickbares Update-Banner für neue GitHub-Releases mit Download-Fortschritt und Direkt-Install',
+    content: updateBannerCardKt,
   },
   {
     path: 'app/src/main/java/com/leavingcheck/app/ui/components/SettingsBottomSheet.kt',

@@ -93,6 +93,9 @@ class LeavingCheckRepository(private val context: Context) {
         val LAST_AUTO_RESET_TS = longPreferencesKey("last_auto_reset_timestamp")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val HAS_COMPLETED_ONBOARDING = booleanPreferencesKey("has_completed_onboarding")
+        val AUTO_UPDATE_CHECK_ENABLED = booleanPreferencesKey("auto_update_check_enabled")
+        val LAST_UPDATE_CHECK_TS = longPreferencesKey("last_update_check_timestamp")
+        val DISMISSED_UPDATE_VERSION = stringPreferencesKey("dismissed_update_version")
     }
 
     val dataFlow: Flow<LeavingCheckPersistedData> = context.leavingCheckDataStore.data.map { prefs ->
@@ -114,7 +117,10 @@ class LeavingCheckRepository(private val context: Context) {
             lastDailyResetDate = prefs[Keys.LAST_DAILY_RESET_DATE],
             lastAutoResetTimestamp = prefs[Keys.LAST_AUTO_RESET_TS],
             themeMode = themeMode,
-            hasCompletedOnboarding = prefs[Keys.HAS_COMPLETED_ONBOARDING] ?: false
+            hasCompletedOnboarding = prefs[Keys.HAS_COMPLETED_ONBOARDING] ?: false,
+            autoUpdateCheckEnabled = prefs[Keys.AUTO_UPDATE_CHECK_ENABLED] ?: true,
+            lastUpdateCheckTimestamp = prefs[Keys.LAST_UPDATE_CHECK_TS],
+            dismissedUpdateVersion = prefs[Keys.DISMISSED_UPDATE_VERSION]
         )
 
         LeavingCheckPersistedData(
@@ -554,6 +560,28 @@ class LeavingCheckRepository(private val context: Context) {
     suspend fun markOnboardingCompleted() {
         context.leavingCheckDataStore.edit { prefs ->
             prefs[Keys.HAS_COMPLETED_ONBOARDING] = true
+        }
+    }
+
+    suspend fun setAutoUpdateCheckEnabled(enabled: Boolean) {
+        context.leavingCheckDataStore.edit { prefs ->
+            prefs[Keys.AUTO_UPDATE_CHECK_ENABLED] = enabled
+        }
+    }
+
+    suspend fun recordUpdateCheckTimestamp(timestampMillis: Long = System.currentTimeMillis()) {
+        context.leavingCheckDataStore.edit { prefs ->
+            prefs[Keys.LAST_UPDATE_CHECK_TS] = timestampMillis
+        }
+    }
+
+    suspend fun setDismissedUpdateVersion(versionName: String?) {
+        context.leavingCheckDataStore.edit { prefs ->
+            if (versionName.isNullOrBlank()) {
+                prefs.remove(Keys.DISMISSED_UPDATE_VERSION)
+            } else {
+                prefs[Keys.DISMISSED_UPDATE_VERSION] = versionName.trim()
+            }
         }
     }
 

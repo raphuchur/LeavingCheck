@@ -4,16 +4,19 @@ import {
   BookOpen,
   CheckCircle2,
   Circle,
+  Download,
   Edit3,
   ExternalLink,
   Home,
   LayoutGrid,
   Link2Off,
   ListChecks,
+  Loader2,
   LocateFixed,
   MoreVertical,
   Nfc,
   Plus,
+  RefreshCw,
   RotateCcw,
   Settings,
   Trash2,
@@ -23,9 +26,11 @@ import {
 import {
   AppSettingsState,
   AppThemeMode,
+  AppUpdateState,
   CheckItem,
   HomeProfile,
   NfcWriteState,
+  ReleaseUpdateInfo,
   WifiPermissionState,
 } from '../types/leavingCheck';
 import { formatLastChecked } from '../utils/timeFormat';
@@ -98,6 +103,14 @@ interface MobilePreviewPhoneProps {
   onSelectMinAwayMinutes: (minutes: number) => void;
   onUpdateDailyTimeReset: (enabled: boolean, timeHHmm?: string) => void;
   onSelectThemeMode: (mode: AppThemeMode) => void;
+  installedAppVersion: string;
+  updateState: AppUpdateState;
+  onToggleAutoUpdateCheck: (enabled: boolean) => void;
+  onCheckForUpdates: () => void;
+  onDownloadUpdate: (release: ReleaseUpdateInfo) => void;
+  onCancelUpdateDownload: () => void;
+  onInstallUpdate: () => void;
+  onDismissUpdateBanner: (versionName: string) => void;
   showTutorial: boolean;
   onOpenTutorial: () => void;
   onCloseTutorial: () => void;
@@ -135,6 +148,14 @@ export function MobilePreviewPhone({
   onSelectMinAwayMinutes,
   onUpdateDailyTimeReset,
   onSelectThemeMode,
+  installedAppVersion,
+  updateState,
+  onToggleAutoUpdateCheck,
+  onCheckForUpdates,
+  onDownloadUpdate,
+  onCancelUpdateDownload,
+  onInstallUpdate,
+  onDismissUpdateBanner,
   showTutorial,
   onOpenTutorial,
   onCloseTutorial,
@@ -207,6 +228,13 @@ export function MobilePreviewPhone({
   const checkedCount = items.filter((i) => i.isChecked).length;
   const remainingCount = totalCount - checkedCount;
   const allChecked = totalCount > 0 && remainingCount === 0;
+  const shouldShowUpdateBanner =
+    updateState.status === 'downloading' ||
+    updateState.status === 'readyToInstall' ||
+    (updateState.status === 'available' &&
+      settings.dismissedUpdateVersion !== updateState.release.versionName);
+
+  const formatMb = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(1).replace('.', ',')} MB`;
 
   const handleUseCurrentWifi = (target: 'existing' | 'newHome') => {
     if (!permissions.fineLocationGranted) {
@@ -349,6 +377,93 @@ export function MobilePreviewPhone({
               </p>
             </div>
           </div>
+
+          {/* Subtle Dismissible GitHub Release Update Banner */}
+          {shouldShowUpdateBanner &&
+            (updateState.status === 'available' ||
+              updateState.status === 'downloading' ||
+              updateState.status === 'readyToInstall') && (
+              <div className="rounded-2xl border border-blue-200 bg-blue-50/85 p-3.5 text-blue-950 dark:border-blue-800/80 dark:bg-blue-950/45 dark:text-blue-100">
+                <div className="flex items-start justify-between gap-2.5">
+                  <div className="flex min-w-0 items-start gap-2.5">
+                    <Download
+                      className="mt-0.5 h-4 w-4 shrink-0 text-blue-700 dark:text-blue-400"
+                      aria-hidden="true"
+                    />
+                    <div className="min-w-0">
+                      <div className="truncate text-xs font-semibold">
+                        {updateState.status === 'downloading'
+                          ? `Lade Update v${updateState.release.versionName} …`
+                          : updateState.status === 'readyToInstall'
+                            ? `Update v${updateState.release.versionName} bereit`
+                            : `Update v${updateState.release.versionName} verfügbar`}
+                      </div>
+                      <p className="mt-0.5 line-clamp-2 text-[11px] leading-relaxed opacity-85 tabular-nums">
+                        {updateState.status === 'downloading'
+                          ? `${updateState.progressPercent} % · ${formatMb(updateState.downloadedBytes)} / ${formatMb(updateState.totalBytes)}`
+                          : updateState.status === 'readyToInstall'
+                            ? 'APK geladen – wird nach der Installation automatisch gelöscht.'
+                            : `${updateState.release.releaseNotes} (${formatMb(updateState.release.apkSizeBytes)})`}
+                      </p>
+                    </div>
+                  </div>
+
+                  {updateState.status !== 'downloading' && (
+                    <button
+                      type="button"
+                      onClick={() => onDismissUpdateBanner(updateState.release.versionName)}
+                      aria-label="Update-Hinweis ausblenden"
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-blue-800/75 hover:bg-blue-100 dark:text-blue-200/80 dark:hover:bg-blue-900/60"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                {updateState.status === 'downloading' && (
+                  <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-blue-200/80 dark:bg-blue-900">
+                    <div
+                      className="h-full rounded-full bg-blue-700 transition-all duration-150 dark:bg-blue-400"
+                      style={{ width: `${updateState.progressPercent}%` }}
+                    />
+                  </div>
+                )}
+
+                <div className="mt-2.5 flex justify-end">
+                  {updateState.status === 'available' && (
+                    <button
+                      type="button"
+                      onClick={() => onDownloadUpdate(updateState.release)}
+                      className="inline-flex min-h-[34px] items-center gap-1.5 rounded-full bg-blue-700 px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      <span>Laden &amp; installieren</span>
+                    </button>
+                  )}
+
+                  {updateState.status === 'downloading' && (
+                    <button
+                      type="button"
+                      onClick={onCancelUpdateDownload}
+                      className="inline-flex min-h-[34px] items-center rounded-full border border-blue-300 bg-white px-3.5 py-1.5 text-xs font-medium text-blue-900 hover:bg-blue-50 dark:border-blue-700 dark:bg-slate-900 dark:text-blue-100"
+                    >
+                      Abbrechen
+                    </button>
+                  )}
+
+                  {updateState.status === 'readyToInstall' && (
+                    <button
+                      type="button"
+                      onClick={onInstallUpdate}
+                      className="inline-flex min-h-[34px] items-center gap-1.5 rounded-full bg-blue-700 px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      <span>Jetzt installieren</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
 
           {/* Checklist Items */}
           {items.length === 0 ? (
@@ -1182,7 +1297,124 @@ export function MobilePreviewPhone({
                 </button>
               </div>
 
-              {/* 6. GitHub Link */}
+              {/* 6. App-Updates (GitHub Releases) */}
+              <div className="space-y-3 pt-4">
+                <div>
+                  <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    App-Updates (GitHub Releases)
+                  </div>
+                  <p className="mt-0.5 text-xs text-slate-500 tabular-nums dark:text-slate-400">
+                    Installierte Version: v{installedAppVersion} ·{' '}
+                    {settings.lastUpdateCheckTimestamp
+                      ? `Zuletzt geprüft: ${new Date(
+                          settings.lastUpdateCheckTimestamp
+                        ).toLocaleTimeString('de-DE', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })} Uhr`
+                      : 'Noch nicht geprüft'}
+                  </p>
+                </div>
+
+                <ToggleSettingRow
+                  label="Automatisch nach Updates suchen"
+                  description="Prüft beim App-Start max. 1× täglich auf GitHub. Nicht mehr benötigte APKs werden automatisch aus dem Cache gelöscht."
+                  checked={settings.autoUpdateCheckEnabled}
+                  onChange={onToggleAutoUpdateCheck}
+                />
+
+                {updateState.status === 'checking' && (
+                  <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-700 dark:text-blue-400" />
+                    <span>Suche nach neuem GitHub-Release …</span>
+                  </div>
+                )}
+
+                {updateState.status === 'upToDate' && (
+                  <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                    ✓ LeavingCheck v{updateState.currentVersion} ist auf dem neuesten Stand.
+                  </p>
+                )}
+
+                {updateState.status === 'available' && (
+                  <div className="space-y-2 rounded-2xl border border-blue-200 bg-blue-50/70 p-3 dark:border-blue-800 dark:bg-blue-950/40">
+                    <div className="text-xs font-semibold text-blue-950 dark:text-blue-100">
+                      Neue Version v{updateState.release.versionName} verfügbar
+                    </div>
+                    <p className="text-[11px] leading-relaxed text-blue-900/80 dark:text-blue-200/80">
+                      {updateState.release.releaseNotes}
+                    </p>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onDownloadUpdate(updateState.release)}
+                        className="flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-blue-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        <span>APK laden</span>
+                      </button>
+                      <a
+                        href={updateState.release.htmlUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex min-h-[38px] items-center justify-center rounded-xl border border-blue-300 bg-white px-3 py-1.5 text-xs font-medium text-blue-900 hover:bg-blue-50 dark:border-blue-700 dark:bg-slate-900 dark:text-blue-100"
+                      >
+                        GitHub
+                      </a>
+                    </div>
+                  </div>
+                )}
+
+                {updateState.status === 'downloading' && (
+                  <div className="space-y-2">
+                    <div className="text-xs text-slate-700 tabular-nums dark:text-slate-300">
+                      Lade v{updateState.release.versionName}: {updateState.progressPercent} % ·{' '}
+                      {formatMb(updateState.downloadedBytes)} / {formatMb(updateState.totalBytes)}
+                    </div>
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
+                      <div
+                        className="h-full rounded-full bg-blue-700 transition-all duration-150 dark:bg-blue-400"
+                        style={{ width: `${updateState.progressPercent}%` }}
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={onCancelUpdateDownload}
+                      className="flex min-h-[38px] w-full items-center justify-center rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                    >
+                      Download abbrechen
+                    </button>
+                  </div>
+                )}
+
+                {updateState.status === 'readyToInstall' && (
+                  <button
+                    type="button"
+                    onClick={onInstallUpdate}
+                    className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl bg-blue-700 px-3.5 py-2 text-xs font-medium text-white hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    <span>Update v{updateState.release.versionName} installieren</span>
+                  </button>
+                )}
+
+                {updateState.status === 'error' && (
+                  <p className="text-xs text-red-600 dark:text-red-400">{updateState.message}</p>
+                )}
+
+                {updateState.status !== 'downloading' && updateState.status !== 'checking' && (
+                  <button
+                    type="button"
+                    onClick={onCheckForUpdates}
+                    className="flex min-h-[40px] w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5 text-blue-700 dark:text-blue-400" />
+                    <span>Nach Updates suchen</span>
+                  </button>
+                )}
+              </div>
+
+              {/* 7. GitHub Link */}
               <div className="space-y-2 pt-4">
                 <a
                   href={GITHUB_URL}

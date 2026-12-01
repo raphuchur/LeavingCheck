@@ -32,6 +32,31 @@ export type NfcWriteState =
   | { status: 'ready'; itemId: string; itemTitle: string; homeName: string }
   | { status: 'success'; itemTitle: string; homeName: string; tagUidHex: string; byteCount: number };
 
+export interface ReleaseUpdateInfo {
+  versionName: string;
+  tagName: string;
+  releaseName: string;
+  releaseNotes: string;
+  apkFileName: string;
+  apkSizeBytes: number;
+  htmlUrl: string;
+}
+
+export type AppUpdateState =
+  | { status: 'idle' }
+  | { status: 'checking' }
+  | { status: 'upToDate'; currentVersion: string }
+  | { status: 'available'; release: ReleaseUpdateInfo }
+  | {
+      status: 'downloading';
+      release: ReleaseUpdateInfo;
+      downloadedBytes: number;
+      totalBytes: number;
+      progressPercent: number;
+    }
+  | { status: 'readyToInstall'; release: ReleaseUpdateInfo }
+  | { status: 'error'; message: string };
+
 export interface AppSettingsState {
   activeHomeId: string;
   homeWifiResetEnabled: boolean;
@@ -41,6 +66,9 @@ export interface AppSettingsState {
   lastDailyResetDate: string | null; // "YYYY-MM-DD"
   lastAutoResetTimestamp: number | null;
   themeMode: AppThemeMode;
+  autoUpdateCheckEnabled: boolean;
+  lastUpdateCheckTimestamp: number | null;
+  dismissedUpdateVersion: string | null;
 }
 
 export interface WifiPermissionState {
@@ -71,6 +99,6 @@ export interface AndroidProjectFile {
 export interface ActivityLogEntry {
   id: string;
   timestamp: number;
-  kind: 'nfc' | 'wifi' | 'check' | 'reset';
+  kind: 'nfc' | 'wifi' | 'check' | 'reset' | 'update';
   message: string;
 }
