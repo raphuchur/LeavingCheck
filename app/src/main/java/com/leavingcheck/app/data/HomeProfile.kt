@@ -14,6 +14,7 @@ data class HomeProfile(
     val id: String = UUID.randomUUID().toString(),
     val shareKey: String = generateHomeShareKey(),
     val name: String,
+    val previousNames: List<String> = emptyList(),
     val wifiSsids: List<String> = emptyList(),
     val wasAwayFromWifi: Boolean = false,
     val leftWifiTimestamp: Long? = null,

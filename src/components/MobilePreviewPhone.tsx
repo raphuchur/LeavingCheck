@@ -37,6 +37,7 @@ import {
   CheckItem,
   HomeProfile,
   NfcWriteState,
+  PendingTagRewrite,
   ReleaseUpdateInfo,
   WifiPermissionState,
 } from '../types/leavingCheck';
@@ -62,11 +63,13 @@ interface MobilePreviewPhoneProps {
   permissions: WifiPermissionState;
   onUpdatePermissions: (next: WifiPermissionState) => void;
   pendingNewNfcItem: CheckItem | null;
+  pendingTagRewrite: PendingTagRewrite | null;
   nfcWriteState: NfcWriteState;
   snackbarMessage: string | null;
   isHighlighted?: boolean;
   onSelectHome: (homeId: string) => void;
   onAddHome: (name: string, initialWifiSsid: string | null, addStarterItems: boolean) => void;
+  onRenameHome: (homeId: string, newName: string) => void;
   onDeleteHome: (homeId: string) => void;
   onAddWifiSsidToHome: (homeId: string, ssid: string) => void;
   onRemoveWifiSsidFromHome: (homeId: string, ssid: string) => void;
@@ -81,6 +84,8 @@ interface MobilePreviewPhoneProps {
   onManualReset: () => void;
   onConfirmNewNfcName: (title: string) => void;
   onDismissNewNfcDialog: () => void;
+  onDismissPendingTagRewrite: () => void;
+  onSimulateRewriteTap: (tagUidHex: string) => void;
   onToggleHomeWifiReset: (enabled: boolean) => void;
   onSelectMinAwayMinutes: (minutes: number) => void;
   onUpdateDailyTimeReset: (enabled: boolean, timeHHmm?: string) => void;
@@ -109,11 +114,13 @@ export function MobilePreviewPhone({
   permissions,
   onUpdatePermissions,
   pendingNewNfcItem,
+  pendingTagRewrite,
   nfcWriteState,
   snackbarMessage,
   isHighlighted = false,
   onSelectHome,
   onAddHome,
+  onRenameHome,
   onDeleteHome,
   onAddWifiSsidToHome,
   onRemoveWifiSsidFromHome,
@@ -128,6 +135,8 @@ export function MobilePreviewPhone({
   onManualReset,
   onConfirmNewNfcName,
   onDismissNewNfcDialog,
+  onDismissPendingTagRewrite,
+  onSimulateRewriteTap,
   onToggleHomeWifiReset,
   onSelectMinAwayMinutes,
   onUpdateDailyTimeReset,
@@ -154,6 +163,8 @@ export function MobilePreviewPhone({
   const [newItemTitle, setNewItemTitle] = useState('');
   const [renameTarget, setRenameTarget] = useState<CheckItem | null>(null);
   const [renameValue, setRenameValue] = useState('');
+  const [renameHomeTarget, setRenameHomeTarget] = useState<HomeProfile | null>(null);
+  const [renameHomeValue, setRenameHomeValue] = useState('');
   const [nfcDialogValue, setNfcDialogValue] = useState('');
   const [showSettingsSheet, setShowSettingsSheet] = useState(false);
   const [settingsView, setSettingsView] = useState<
@@ -186,6 +197,7 @@ export function MobilePreviewPhone({
   const nfcInputRef = useRef<HTMLInputElement | null>(null);
   const addInputRef = useRef<HTMLInputElement | null>(null);
   const renameInputRef = useRef<HTMLInputElement | null>(null);
+  const renameHomeInputRef = useRef<HTMLInputElement | null>(null);
 
   const editingHome = homes.find((h) => h.id === editingHomeId) ?? activeHome;
 
@@ -209,6 +221,13 @@ export function MobilePreviewPhone({
       window.setTimeout(() => renameInputRef.current?.focus(), 40);
     }
   }, [renameTarget]);
+
+  useEffect(() => {
+    if (renameHomeTarget) {
+      setRenameHomeValue(renameHomeTarget.name);
+      window.setTimeout(() => renameHomeInputRef.current?.focus(), 40);
+    }
+  }, [renameHomeTarget]);
 
   useEffect(() => {
     if (showSettingsSheet) {
@@ -733,12 +752,20 @@ export function MobilePreviewPhone({
                         <div className="truncate text-sm font-medium text-slate-900 dark:text-slate-100">
                           {item.title}
                         </div>
-                        <div className="truncate text-[11px] text-slate-500 dark:text-slate-400">
-                          {item.nfcTagProgrammed && item.nfcTagUid
-                            ? i18n.t('nfc.row_programmed', { uid: item.nfcTagUid })
-                            : item.nfcTagUid
-                              ? i18n.t('nfc.row_uid_only', { uid: item.nfcTagUid })
-                              : i18n.t('nfc.row_unlinked')}
+                        <div
+                          className={`truncate text-[11px] ${
+                            item.needsTagRewrite && item.nfcTagUid
+                              ? 'font-medium text-amber-700 dark:text-amber-400'
+                              : 'text-slate-500 dark:text-slate-400'
+                          }`}
+                        >
+                          {item.needsTagRewrite && item.nfcTagUid
+                            ? i18n.t('nfc.row_needs_rewrite')
+                            : item.nfcTagProgrammed && item.nfcTagUid
+                              ? i18n.t('nfc.row_programmed', { uid: item.nfcTagUid })
+                              : item.nfcTagUid
+                                ? i18n.t('nfc.row_uid_only', { uid: item.nfcTagUid })
+                                : i18n.t('nfc.row_unlinked')}
                         </div>
                       </div>
                       <span className="shrink-0 text-xs font-semibold text-blue-700 dark:text-blue-400">
@@ -959,6 +986,122 @@ export function MobilePreviewPhone({
               <button
                 type="submit"
                 className="min-h-[40px] rounded-lg bg-blue-700 px-4 py-2 text-sm font-medium text-white hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
+              >
+                {i18n.t('dialog.save')}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Dialog: Outdated NFC Tag Rewrite Prompt (Checked off + Armed Write Mode) */}
+      {pendingTagRewrite && (
+        <div className="absolute inset-0 z-30 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-sm rounded-3xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+            <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400">
+              <CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden="true" />
+              <span className="text-xs font-semibold">
+                {i18n.t('dialog.rewrite_tag_checked_badge', {
+                  title: pendingTagRewrite.itemTitle,
+                })}
+              </span>
+            </div>
+
+            <h3 className="mt-2.5 text-lg font-semibold leading-snug text-slate-900 dark:text-slate-50">
+              {i18n.t('dialog.rewrite_tag_title')}
+            </h3>
+
+            <p className="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+              {i18n.t('dialog.rewrite_tag_desc')}
+            </p>
+
+            {(pendingTagRewrite.outdatedTagHomeName ||
+              pendingTagRewrite.outdatedTagItemTitle) && (
+              <div className="mt-3 space-y-1 rounded-xl bg-slate-100 px-3.5 py-2.5 text-xs font-medium text-slate-800 dark:bg-slate-800 dark:text-slate-200">
+                {pendingTagRewrite.outdatedTagHomeName && (
+                  <div>
+                    {i18n.t('dialog.rewrite_tag_home_change', {
+                      old: pendingTagRewrite.outdatedTagHomeName,
+                      new: pendingTagRewrite.homeName,
+                    })}
+                  </div>
+                )}
+                {pendingTagRewrite.outdatedTagItemTitle && (
+                  <div>
+                    {i18n.t('dialog.rewrite_tag_item_change', {
+                      old: pendingTagRewrite.outdatedTagItemTitle,
+                      new: pendingTagRewrite.itemTitle,
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="mt-3 flex items-start gap-2.5 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-xs text-blue-900 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-100">
+              <Nfc className="mt-0.5 h-4 w-4 shrink-0 text-blue-700 dark:text-blue-400" />
+              <span>{i18n.t('dialog.rewrite_tag_ready_hint')}</span>
+            </div>
+
+            <div className="mt-4 flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={() => onSimulateRewriteTap(pendingTagRewrite.tagUidHex)}
+                className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-blue-700 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
+              >
+                <Nfc className="h-4 w-4" aria-hidden="true" />
+                <span>{i18n.t('dialog.rewrite_tag_simulate_btn')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={onDismissPendingTagRewrite}
+                className="min-h-[40px] w-full rounded-xl px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+              >
+                {i18n.t('dialog.later')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Dialog: Rename Home (layers cleanly above Settings Bottom Sheet) */}
+      {renameHomeTarget && (
+        <div className="absolute inset-0 z-40 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-xs">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (renameHomeValue.trim()) {
+                onRenameHome(renameHomeTarget.id, renameHomeValue);
+                setRenameHomeTarget(null);
+              }
+            }}
+            className="w-full max-w-sm rounded-3xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-700 dark:bg-slate-900"
+          >
+            <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-50">
+              {i18n.t('dialog.rename_home_title')}
+            </h3>
+            <label className="mt-4 block text-xs font-medium text-slate-600 dark:text-slate-400">
+              {i18n.t('dialog.rename_home_label')}
+            </label>
+            <input
+              ref={renameHomeInputRef}
+              type="text"
+              value={renameHomeValue}
+              onChange={(e) => setRenameHomeValue(e.target.value)}
+              placeholder={i18n.t('dialog.rename_home_placeholder')}
+              className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+            />
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setRenameHomeTarget(null)}
+                className="min-h-[40px] rounded-lg px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+              >
+                {i18n.t('dialog.cancel')}
+              </button>
+              <button
+                type="submit"
+                disabled={!renameHomeValue.trim()}
+                className="min-h-[40px] rounded-lg bg-blue-700 px-4 py-2 text-sm font-medium text-white hover:bg-blue-800 disabled:opacity-50 dark:bg-blue-600 dark:hover:bg-blue-500"
               >
                 {i18n.t('dialog.save')}
               </button>
@@ -1224,16 +1367,28 @@ export function MobilePreviewPhone({
                               : i18n.t('settings.no_wifi_saved')}
                           </div>
                         </div>
-                        {homes.length > 1 && (
+                        <div className="flex items-center gap-0.5">
                           <button
                             type="button"
-                            onClick={() => onDeleteHome(editingHome.id)}
-                            aria-label={i18n.t('settings.delete_home_cd')}
-                            className="flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
+                            onClick={() => setRenameHomeTarget(editingHome)}
+                            aria-label={i18n.t('settings.rename_home_cd')}
+                            title={i18n.t('settings.rename_home_cd')}
+                            className="flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg text-slate-600 hover:bg-slate-200/70 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-700 dark:hover:text-white"
                           >
-                            <Trash2 className="h-4 w-4" />
+                            <Edit3 className="h-4 w-4" />
                           </button>
-                        )}
+                          {homes.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => onDeleteHome(editingHome.id)}
+                              aria-label={i18n.t('settings.delete_home_cd')}
+                              title={i18n.t('settings.delete_home_cd')}
+                              className="flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          )}
+                        </div>
                       </div>
 
                       {editingHome.wifiSsids.length > 0 && (

@@ -430,13 +430,20 @@ private fun NfcTargetItemRow(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = if (!item.nfcTagUid.isNullOrBlank()) {
-                        strings.format("nfc.row_linked", "uid" to item.nfcTagUid)
-                    } else {
-                        strings["nfc.row_unlinked"]
+                    text = when {
+                        item.needsTagRewrite && !item.nfcTagUid.isNullOrBlank() ->
+                            strings["nfc.row_needs_rewrite"]
+                        !item.nfcTagUid.isNullOrBlank() ->
+                            strings.format("nfc.row_linked", "uid" to item.nfcTagUid)
+                        else ->
+                            strings["nfc.row_unlinked"]
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (item.needsTagRewrite && !item.nfcTagUid.isNullOrBlank()) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

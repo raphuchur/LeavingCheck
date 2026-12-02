@@ -32,7 +32,11 @@ sealed interface NfcScanResult {
     data class CheckedExisting(
         val item: CheckItem,
         val home: HomeProfile,
-        val switchedHome: Boolean
+        val switchedHome: Boolean,
+        val needsTagRewrite: Boolean = false,
+        val outdatedTagHomeName: String? = null,
+        val outdatedTagItemTitle: String? = null,
+        val syncedNamesFromTag: Boolean = false
     ) : NfcScanResult
 
     data class CreatedFromSharedTag(
@@ -193,16 +197,41 @@ class LeavingCheckRepository(
         return created
     }
 
-    suspend fun renameHome(homeId: String, newName: String) {
+    suspend fun renameHome(homeId: String, newName: String): Int {
         val cleanName = newName.trim()
-        if (cleanName.isEmpty()) return
+        if (cleanName.isEmpty()) return 0
+        var linkedTagCount = 0
         context.leavingCheckDataStore.edit { prefs ->
-            val homes = decodeHomes(prefs).map { home ->
-                if (home.id == homeId) home.copy(name = cleanName) else home
+            val currentHomes = decodeHomes(prefs)
+            val targetHome = currentHomes.firstOrNull { it.id == homeId } ?: return@edit
+            if (targetHome.name == cleanName) return@edit
+
+            val updatedPrevious = (listOf(targetHome.name) + targetHome.previousNames)
+                .map { it.trim() }
+                .filter { it.isNotEmpty() && !it.equals(cleanName, ignoreCase = false) }
+                .distinct()
+                .take(6)
+
+            val homes = currentHomes.map { home ->
+                if (home.id == homeId) {
+                    home.copy(name = cleanName, previousNames = updatedPrevious)
+                } else {
+                    home
+                }
+            }
+            val updatedItems = decodeItems(prefs, currentHomes).map { item ->
+                if (item.homeId == homeId && !item.nfcTagUid.isNullOrBlank()) {
+                    linkedTagCount++
+                    item.copy(needsTagRewrite = true)
+                } else {
+                    item
+                }
             }
             prefs[Keys.HOMES_JSON] = json.encodeToString(homes)
+            prefs[Keys.ITEMS_JSON] = json.encodeToString(updatedItems)
         }
         LeavingCheckWidgetProvider.requestUpdate(context)
+        return linkedTagCount
     }
 
     suspend fun deleteHome(homeId: String): Boolean {
@@ -320,12 +349,31 @@ class LeavingCheckRepository(
         return createdItem
     }
 
-    suspend fun renameItem(id: String, newTitle: String) {
+    suspend fun renameItem(id: String, newTitle: String): Boolean {
         val trimmed = newTitle.trim()
-        if (trimmed.isEmpty()) return
+        if (trimmed.isEmpty()) return false
+        var markedForTagRewrite = false
         updateItems { list ->
-            list.map { item -> if (item.id == id) item.copy(title = trimmed) else item }
+            list.map { item ->
+                if (item.id == id && item.title != trimmed) {
+                    val updatedPrevious = (listOf(item.title) + item.previousTitles)
+                        .map { it.trim() }
+                        .filter { it.isNotEmpty() && !it.equals(trimmed, ignoreCase = false) }
+                        .distinct()
+                        .take(6)
+                    val hasLinkedTag = !item.nfcTagUid.isNullOrBlank()
+                    if (hasLinkedTag) markedForTagRewrite = true
+                    item.copy(
+                        title = trimmed,
+                        previousTitles = updatedPrevious,
+                        needsTagRewrite = hasLinkedTag
+                    )
+                } else {
+                    item
+                }
+            }
         }
+        return markedForTagRewrite
     }
 
     suspend fun deleteItem(id: String) {
@@ -334,7 +382,13 @@ class LeavingCheckRepository(
 
     suspend fun unlinkNfcTag(id: String) {
         updateItems { list ->
-            list.map { item -> if (item.id == id) item.copy(nfcTagUid = null) else item }
+            list.map { item ->
+                if (item.id == id) {
+                    item.copy(nfcTagUid = null, needsTagRewrite = false)
+                } else {
+                    item
+                }
+            }
         }
     }
 
@@ -343,9 +397,12 @@ class LeavingCheckRepository(
         updateItems { list ->
             list.map { item ->
                 when {
-                    item.id == itemId -> item.copy(nfcTagUid = normalizedUid ?: item.nfcTagUid)
+                    item.id == itemId -> item.copy(
+                        nfcTagUid = normalizedUid ?: item.nfcTagUid,
+                        needsTagRewrite = false
+                    )
                     normalizedUid != null && item.nfcTagUid.equals(normalizedUid, ignoreCase = true) ->
-                        item.copy(nfcTagUid = null)
+                        item.copy(nfcTagUid = null, needsTagRewrite = false)
                     else -> item
                 }
             }
@@ -450,6 +507,9 @@ class LeavingCheckRepository(
             val existingByTitleInHome = payloadItemTitle?.let { title ->
                 currentItems.firstOrNull {
                     it.homeId == resolvedHome.id && it.title.equals(title, ignoreCase = true)
+                } ?: currentItems.firstOrNull { item ->
+                    item.homeId == resolvedHome.id &&
+                        item.previousTitles.any { prev -> matchesTagField(title, prev) }
                 }
             }
             val existingItem = when {
@@ -464,21 +524,88 @@ class LeavingCheckRepository(
             val switchedHome = resolvedHome.id != currentActiveId
 
             val updatedItems = if (existingItem != null) {
+                var finalHome = resolvedHome
+                var finalTitle = existingItem.title
+                var finalPreviousTitles = existingItem.previousTitles
+                var finalNeedsRewrite = existingItem.needsTagRewrite
+                var outdatedHomeName: String? = null
+                var outdatedItemTitle: String? = null
+                var syncedFromTag = false
+
+                if (payload?.version == 2) {
+                    val homeNameDiffers = payloadHomeName != null &&
+                        !matchesTagField(payloadHomeName, resolvedHome.name)
+                    val itemTitleDiffers = payloadItemTitle != null &&
+                        !matchesTagField(payloadItemTitle, existingItem.title)
+
+                    val tagHomeIsKnownOld = payloadHomeName != null &&
+                        resolvedHome.previousNames.any { matchesTagField(payloadHomeName, it) }
+                    val tagItemIsKnownOld = payloadItemTitle != null &&
+                        existingItem.previousTitles.any { matchesTagField(payloadItemTitle, it) }
+
+                    if (!homeNameDiffers && !itemTitleDiffers) {
+                        // Tag already carries up-to-date names (e.g. rewritten on another phone)
+                        finalNeedsRewrite = false
+                    } else if (existingItem.needsTagRewrite || tagHomeIsKnownOld || tagItemIsKnownOld) {
+                        // Local rename is newer -> check off AND prompt user to rewrite physical tag
+                        finalNeedsRewrite = true
+                        outdatedHomeName = if (homeNameDiffers) payloadHomeName else null
+                        outdatedItemTitle = if (itemTitleDiffers) payloadItemTitle else null
+                    } else {
+                        // Tag was updated on another device -> automatically adopt new local names!
+                        if (homeNameDiffers && payloadHomeName != null) {
+                            val nextPrevHomes = (listOf(resolvedHome.name) + resolvedHome.previousNames)
+                                .map { it.trim() }
+                                .filter { it.isNotEmpty() && it != payloadHomeName }
+                                .distinct()
+                                .take(6)
+                            finalHome = resolvedHome.copy(
+                                name = payloadHomeName,
+                                previousNames = nextPrevHomes
+                            )
+                            updatedHomes = updatedHomes.map { h ->
+                                if (h.id == finalHome.id) finalHome else h
+                            }
+                            syncedFromTag = true
+                        }
+                        if (itemTitleDiffers && payloadItemTitle != null) {
+                            finalPreviousTitles = (listOf(existingItem.title) + existingItem.previousTitles)
+                                .map { it.trim() }
+                                .filter { it.isNotEmpty() && it != payloadItemTitle }
+                                .distinct()
+                                .take(6)
+                            finalTitle = payloadItemTitle
+                            syncedFromTag = true
+                        }
+                        finalNeedsRewrite = false
+                    }
+                } else if (existingItem.needsTagRewrite) {
+                    // Legacy v1 / UID-only tag after a local rename -> prompt rewrite to v2 with new names
+                    finalNeedsRewrite = true
+                }
+
                 val updated = existingItem.copy(
+                    title = finalTitle,
+                    previousTitles = finalPreviousTitles,
                     isChecked = true,
                     lastCheckedTimestamp = now,
-                    nfcTagUid = normalizedUid ?: existingItem.nfcTagUid
+                    nfcTagUid = normalizedUid ?: existingItem.nfcTagUid,
+                    needsTagRewrite = finalNeedsRewrite
                 )
                 result = NfcScanResult.CheckedExisting(
                     item = updated,
-                    home = resolvedHome,
-                    switchedHome = switchedHome
+                    home = finalHome,
+                    switchedHome = switchedHome,
+                    needsTagRewrite = finalNeedsRewrite,
+                    outdatedTagHomeName = outdatedHomeName,
+                    outdatedTagItemTitle = outdatedItemTitle,
+                    syncedNamesFromTag = syncedFromTag
                 )
                 currentItems.map { item ->
                     when {
                         item.id == existingItem.id -> updated
                         normalizedUid != null && item.nfcTagUid.equals(normalizedUid, ignoreCase = true) ->
-                            item.copy(nfcTagUid = null)
+                            item.copy(nfcTagUid = null, needsTagRewrite = false)
                         else -> item
                     }
                 }
@@ -814,6 +941,16 @@ class LeavingCheckRepository(
         val currentMinutes = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
         val targetMinutes = targetHour * 60 + targetMinute
         return currentMinutes >= targetMinutes
+    }
+
+    private fun matchesTagField(tagValue: String, localValue: String): Boolean {
+        val cleanTag = tagValue.replace("|", " ").replace("\n", " ").trim()
+        val cleanLocal = localValue.replace("|", " ").replace("\n", " ").trim()
+        if (cleanTag == cleanLocal) return true
+        // NTAG213 137-byte limit may truncate very long titles or home names on write
+        return cleanLocal.length > cleanTag.length &&
+            cleanTag.length >= 6 &&
+            cleanLocal.startsWith(cleanTag)
     }
 
     private fun defaultStarterItemsForHome(homeId: String, strings: AppStrings): List<CheckItem> = listOf(

@@ -4,6 +4,7 @@ export interface HomeProfile {
   id: string;
   shareKey: string;
   name: string;
+  previousNames?: string[];
   wifiSsids: string[];
   wasAwayFromWifi: boolean;
   leftWifiTimestamp: number | null;
@@ -14,10 +15,24 @@ export interface CheckItem {
   id: string;
   homeId: string;
   title: string;
+  previousTitles?: string[];
   nfcTagUid: string | null;
   nfcTagProgrammed?: boolean;
+  needsTagRewrite?: boolean;
+  writtenHomeName?: string | null;
+  writtenItemTitle?: string | null;
   isChecked: boolean;
   lastCheckedTimestamp: number | null;
+}
+
+export interface PendingTagRewrite {
+  itemId: string;
+  itemTitle: string;
+  homeId: string;
+  homeName: string;
+  tagUidHex: string;
+  outdatedTagHomeName: string | null;
+  outdatedTagItemTitle: string | null;
 }
 
 export interface SharedNfcTagPayload {

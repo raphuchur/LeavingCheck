@@ -7,6 +7,7 @@ import {
   CheckItem,
   HomeProfile,
   NfcWriteState,
+  PendingTagRewrite,
   ReleaseUpdateInfo,
   SharedNfcTagPayload,
   WifiPermissionState,
@@ -48,6 +49,8 @@ const DEFAULT_STARTER_ITEMS: CheckItem[] = [
     title: 'Herd aus',
     nfcTagUid: '04:A2:3F:19:8C:55:80',
     nfcTagProgrammed: true,
+    writtenHomeName: 'Mein Zuhause',
+    writtenItemTitle: 'Herd aus',
     isChecked: false,
     lastCheckedTimestamp: Date.now() - 1000 * 60 * 145,
   },
@@ -57,6 +60,8 @@ const DEFAULT_STARTER_ITEMS: CheckItem[] = [
     title: 'Fenster geschlossen',
     nfcTagUid: '04:B9:71:02:4E:12:80',
     nfcTagProgrammed: true,
+    writtenHomeName: 'Mein Zuhause',
+    writtenItemTitle: 'Fenster geschlossen',
     isChecked: true,
     lastCheckedTimestamp: Date.now() - 1000 * 60 * 12,
   },
@@ -82,6 +87,8 @@ const DEFAULT_STARTER_ITEMS: CheckItem[] = [
     title: 'Herd & Kaffeemaschine aus',
     nfcTagUid: '04:D8:22:41:7A:10:80',
     nfcTagProgrammed: true,
+    writtenHomeName: 'Bei Freundin',
+    writtenItemTitle: 'Herd & Kaffeemaschine aus',
     isChecked: true,
     lastCheckedTimestamp: Date.now() - 1000 * 60 * 90,
   },
@@ -91,6 +98,8 @@ const DEFAULT_STARTER_ITEMS: CheckItem[] = [
     title: 'Balkontür zu',
     nfcTagUid: '04:E5:90:31:5B:44:80',
     nfcTagProgrammed: true,
+    writtenHomeName: 'Bei Freundin',
+    writtenItemTitle: 'Balkontür zu',
     isChecked: false,
     lastCheckedTimestamp: Date.now() - 1000 * 60 * 95,
   },
@@ -252,6 +261,17 @@ function matchesHomeWifi(home: HomeProfile, ssid: string | null): boolean {
   return home.wifiSsids.some((s) => s.trim().toLowerCase() === clean.toLowerCase());
 }
 
+function matchesTagField(tagValue: string, localValue: string): boolean {
+  const cleanTag = tagValue.replace(/[|\n]/g, ' ').trim();
+  const cleanLocal = localValue.replace(/[|\n]/g, ' ').trim();
+  if (cleanTag === cleanLocal) return true;
+  return (
+    cleanLocal.length > cleanTag.length &&
+    cleanTag.length >= 6 &&
+    cleanLocal.startsWith(cleanTag)
+  );
+}
+
 function estimateNdefV2ByteCount(
   itemId: string,
   homeShareKey: string,
@@ -279,6 +299,7 @@ export function useLeavingCheckState() {
     nearbyWifiGranted: true,
   });
   const [pendingNewNfcItem, setPendingNewNfcItem] = useState<CheckItem | null>(null);
+  const [pendingTagRewrite, setPendingTagRewrite] = useState<PendingTagRewrite | null>(null);
   const [nfcWriteState, setNfcWriteState] = useState<NfcWriteState>({ status: 'idle' });
   const [snackbarMessage, setSnackbarMessage] = useState<string | null>(null);
   const [activityLog, setActivityLog] = useState<ActivityLogEntry[]>([]);
@@ -301,12 +322,14 @@ export function useLeavingCheckState() {
   const itemsRef = useRef<CheckItem[]>(allItems);
   const settingsRef = useRef<AppSettingsState>(settings);
   const nfcWriteStateRef = useRef<NfcWriteState>(nfcWriteState);
+  const pendingTagRewriteRef = useRef<PendingTagRewrite | null>(pendingTagRewrite);
   const i18nRef = useRef<AppTranslator>(i18n);
 
   homesRef.current = homes;
   itemsRef.current = allItems;
   settingsRef.current = settings;
   nfcWriteStateRef.current = nfcWriteState;
+  pendingTagRewriteRef.current = pendingTagRewrite;
   i18nRef.current = i18n;
 
   const activeHome = useMemo(
@@ -374,6 +397,7 @@ export function useLeavingCheckState() {
       const target = homesRef.current.find((h) => h.id === homeId);
       if (!target) return;
       setSettings((prev) => ({ ...prev, activeHomeId: homeId }));
+      setPendingTagRewrite(null);
       setNfcWriteState({ status: 'idle' });
       appendLog('check', `Manuell gewechselt zu „${target.name}“`);
     },
@@ -440,6 +464,62 @@ export function useLeavingCheckState() {
     [appendLog, showSnackbar]
   );
 
+  const renameHome = useCallback(
+    (homeId: string, rawNewName: string) => {
+      const cleanName = rawNewName.trim();
+      if (!cleanName) return;
+      const target = homesRef.current.find((h) => h.id === homeId);
+      if (!target || target.name === cleanName) return;
+      const oldName = target.name;
+
+      setHomes((prev) =>
+        prev.map((home) => {
+          if (home.id !== homeId) return home;
+          const nextPrevNames = [oldName, ...(home.previousNames ?? [])]
+            .map((n) => n.trim())
+            .filter((n, idx, arr) => n.length > 0 && n !== cleanName && arr.indexOf(n) === idx)
+            .slice(0, 6);
+          return { ...home, name: cleanName, previousNames: nextPrevNames };
+        })
+      );
+
+      let linkedTagCount = 0;
+      setAllItems((prev) =>
+        prev.map((item) => {
+          if (item.homeId === homeId && item.nfcTagUid) {
+            linkedTagCount += 1;
+            return {
+              ...item,
+              needsTagRewrite: true,
+              writtenHomeName: item.writtenHomeName ?? oldName,
+              writtenItemTitle: item.writtenItemTitle ?? item.title,
+            };
+          }
+          return item;
+        })
+      );
+
+      // Compute linked count synchronously from ref for immediate snackbar feedback
+      const syncLinkedCount = itemsRef.current.filter(
+        (item) => item.homeId === homeId && item.nfcTagUid !== null
+      ).length;
+      const effectiveCount = Math.max(linkedTagCount, syncLinkedCount);
+
+      showSnackbar(
+        i18nRef.current.t(
+          effectiveCount > 0 ? 'snackbar.home_renamed_tags_hint' : 'snackbar.home_renamed'
+        )
+      );
+      appendLog(
+        'wifi',
+        effectiveCount > 0
+          ? `Zuhause „${oldName}“ → „${cleanName}“ umbenannt (${effectiveCount} NFC-Tag(s) zum Neubeschreiben vorgemerkt)`
+          : `Zuhause „${oldName}“ → „${cleanName}“ umbenannt`
+      );
+    },
+    [appendLog, showSnackbar]
+  );
+
   const deleteHome = useCallback(
     (homeId: string) => {
       const currentHomes = homesRef.current;
@@ -456,6 +536,7 @@ export function useLeavingCheckState() {
         ...prev,
         activeHomeId: prev.activeHomeId === homeId ? remaining[0].id : prev.activeHomeId,
       }));
+      setPendingTagRewrite(null);
       setNfcWriteState({ status: 'idle' });
       showSnackbar(i18nRef.current.t('snackbar.home_deleted'));
       appendLog('wifi', `Zuhause „${target.name}“ und dessen Checkliste entfernt`);
@@ -553,17 +634,50 @@ export function useLeavingCheckState() {
     (id: string, newTitle: string) => {
       const trimmed = newTitle.trim();
       if (!trimmed) return;
+      const existing = itemsRef.current.find((i) => i.id === id);
+      if (!existing || existing.title === trimmed) return;
+      const oldTitle = existing.title;
+      const parentHome =
+        homesRef.current.find((h) => h.id === existing.homeId) ?? homesRef.current[0];
+      const hasTag = Boolean(existing.nfcTagUid);
+
       setAllItems((prev) =>
-        prev.map((item) => (item.id === id ? { ...item, title: trimmed } : item))
+        prev.map((item) => {
+          if (item.id !== id) return item;
+          const nextPrevTitles = [oldTitle, ...(item.previousTitles ?? [])]
+            .map((t) => t.trim())
+            .filter((t, idx, arr) => t.length > 0 && t !== trimmed && arr.indexOf(t) === idx)
+            .slice(0, 6);
+          return {
+            ...item,
+            title: trimmed,
+            previousTitles: nextPrevTitles,
+            needsTagRewrite: hasTag ? true : item.needsTagRewrite,
+            writtenHomeName: hasTag ? item.writtenHomeName ?? parentHome.name : item.writtenHomeName,
+            writtenItemTitle: hasTag ? item.writtenItemTitle ?? oldTitle : item.writtenItemTitle,
+          };
+        })
       );
-      appendLog('check', `Punkt in „${trimmed}“ umbenannt`);
+      if (hasTag) {
+        showSnackbar(i18nRef.current.t('snackbar.item_renamed_tag_hint'));
+        appendLog(
+          'check',
+          `Punkt „${oldTitle}“ → „${trimmed}“ umbenannt (verknüpfter NFC-Tag zum Neubeschreiben vorgemerkt)`
+        );
+      } else {
+        appendLog('check', `Punkt „${oldTitle}“ → „${trimmed}“ umbenannt`);
+      }
     },
-    [appendLog]
+    [appendLog, showSnackbar]
   );
 
   const deleteItem = useCallback(
     (id: string) => {
       const target = itemsRef.current.find((item) => item.id === id);
+      if (pendingTagRewriteRef.current?.itemId === id) {
+        setPendingTagRewrite(null);
+        setNfcWriteState({ status: 'idle' });
+      }
       setAllItems((prev) => prev.filter((item) => item.id !== id));
       if (target) {
         appendLog('check', `Punkt „${target.title}“ gelöscht`);
@@ -575,9 +689,22 @@ export function useLeavingCheckState() {
   const unlinkNfcTag = useCallback(
     (id: string) => {
       const target = itemsRef.current.find((item) => item.id === id);
+      if (pendingTagRewriteRef.current?.itemId === id) {
+        setPendingTagRewrite(null);
+        setNfcWriteState({ status: 'idle' });
+      }
       setAllItems((prev) =>
         prev.map((item) =>
-          item.id === id ? { ...item, nfcTagUid: null, nfcTagProgrammed: false } : item
+          item.id === id
+            ? {
+                ...item,
+                nfcTagUid: null,
+                nfcTagProgrammed: false,
+                needsTagRewrite: false,
+                writtenHomeName: null,
+                writtenItemTitle: null,
+              }
+            : item
         )
       );
       showSnackbar(i18nRef.current.t('snackbar.nfc_unlinked'));
@@ -643,6 +770,11 @@ export function useLeavingCheckState() {
     appendLog('reset', `Manueller Reset für „${home.name}“ (Zeitstempel erhalten)`);
   }, [appendLog, showSnackbar]);
 
+  const dismissPendingTagRewrite = useCallback(() => {
+    setPendingTagRewrite(null);
+    setNfcWriteState({ status: 'idle' });
+  }, []);
+
   const handleNfcScan = useCallback(
     (
       rawUid: string,
@@ -657,41 +789,73 @@ export function useLeavingCheckState() {
         const targetItem = itemsRef.current.find((i) => i.id === writeState.itemId);
         const targetHome =
           homesRef.current.find((h) => h.id === targetItem?.homeId) ?? homesRef.current[0];
+        const finalTitle = targetItem?.title ?? writeState.itemTitle;
         const byteCount = estimateNdefV2ByteCount(
           writeState.itemId,
           targetHome.shareKey,
           targetHome.name,
-          writeState.itemTitle
+          finalTitle
         );
 
         setAllItems((prev) =>
           prev.map((item) => {
             if (item.id === writeState.itemId) {
-              return { ...item, nfcTagUid: normalizedUid, nfcTagProgrammed: true };
+              return {
+                ...item,
+                nfcTagUid: normalizedUid,
+                nfcTagProgrammed: true,
+                needsTagRewrite: false,
+                writtenHomeName: targetHome.name,
+                writtenItemTitle: finalTitle,
+              };
             }
             if (item.nfcTagUid?.toUpperCase() === normalizedUid) {
-              return { ...item, nfcTagUid: null, nfcTagProgrammed: false };
+              return {
+                ...item,
+                nfcTagUid: null,
+                nfcTagProgrammed: false,
+                needsTagRewrite: false,
+                writtenHomeName: null,
+                writtenItemTitle: null,
+              };
             }
             return item;
           })
         );
-        setNfcWriteState({
-          status: 'success',
-          itemTitle: writeState.itemTitle,
-          homeName: targetHome.name,
-          tagUidHex: normalizedUid,
-          byteCount,
-        });
-        showSnackbar(
-          i18nRef.current.t('snackbar.nfc_written', {
-            title: writeState.itemTitle,
-            home: targetHome.name,
-          })
-        );
-        appendLog(
-          'nfc',
-          `Tag (${normalizedUid}) im Offline-v2-Format (${byteCount} Bytes) + AAR für „${writeState.itemTitle}“ (${targetHome.name}) beschrieben`
-        );
+
+        const wasRewritePrompt = pendingTagRewriteRef.current?.itemId === writeState.itemId;
+        if (wasRewritePrompt) {
+          setPendingTagRewrite(null);
+          setNfcWriteState({ status: 'idle' });
+          showSnackbar(
+            i18nRef.current.t('snackbar.nfc_tag_updated', {
+              title: finalTitle,
+              home: targetHome.name,
+            })
+          );
+          appendLog(
+            'nfc',
+            `NFC-Tag (${normalizedUid}) erfolgreich auf „${finalTitle}“ (${targetHome.name}) neu beschrieben (${byteCount} Bytes)`
+          );
+        } else {
+          setNfcWriteState({
+            status: 'success',
+            itemTitle: finalTitle,
+            homeName: targetHome.name,
+            tagUidHex: normalizedUid,
+            byteCount,
+          });
+          showSnackbar(
+            i18nRef.current.t('snackbar.nfc_written', {
+              title: finalTitle,
+              home: targetHome.name,
+            })
+          );
+          appendLog(
+            'nfc',
+            `Tag (${normalizedUid}) im Offline-v2-Format (${byteCount} Bytes) + AAR für „${finalTitle}“ (${targetHome.name}) beschrieben`
+          );
+        }
         return;
       }
 
@@ -703,7 +867,7 @@ export function useLeavingCheckState() {
 
       triggerHapticFeedback();
 
-      // 1. Offline-v2 Partner-Tag auflösen
+      // 1. Offline-v2 Partner-Tag auflösen (inkl. automatischer Namens-Übernahme & Neubeschreiben-Prüfung)
       if (payload) {
         let updatedHomes = currentHomes;
         let createdHome = false;
@@ -711,7 +875,10 @@ export function useLeavingCheckState() {
           currentHomes.find(
             (h) => h.shareKey.toLowerCase() === payload.homeShareKey.toLowerCase()
           ) ??
-          currentHomes.find((h) => h.name.toLowerCase() === payload.homeName.toLowerCase());
+          currentHomes.find((h) => h.name.toLowerCase() === payload.homeName.toLowerCase()) ??
+          currentHomes.find((h) =>
+            (h.previousNames ?? []).some((prevName) => matchesTagField(payload.homeName, prevName))
+          );
 
         if (!targetHome) {
           targetHome = {
@@ -733,37 +900,141 @@ export function useLeavingCheckState() {
             (item) =>
               item.homeId === targetHome!.id &&
               (item.nfcTagUid?.toUpperCase() === normalizedUid ||
-                item.title.toLowerCase() === payload.itemTitle.toLowerCase())
+                item.title.toLowerCase() === payload.itemTitle.toLowerCase() ||
+                (item.previousTitles ?? []).some((prevT) =>
+                  matchesTagField(payload.itemTitle, prevT)
+                ))
           ) ?? null;
 
         setSettings((prev) => ({ ...prev, activeHomeId: targetHome!.id }));
 
         if (existingInHome) {
+          const homeNameDiffers = !matchesTagField(payload.homeName, targetHome.name);
+          const itemTitleDiffers = !matchesTagField(payload.itemTitle, existingInHome.title);
+          const tagHomeIsKnownOld = (targetHome.previousNames ?? []).some((prevName) =>
+            matchesTagField(payload.homeName, prevName)
+          );
+          const tagItemIsKnownOld = (existingInHome.previousTitles ?? []).some((prevTitle) =>
+            matchesTagField(payload.itemTitle, prevTitle)
+          );
+
+          let finalHome = targetHome;
+          let finalTitle = existingInHome.title;
+          let finalPrevTitles = existingInHome.previousTitles ?? [];
+          let finalNeedsRewrite = Boolean(existingInHome.needsTagRewrite);
+          let syncedFromTag = false;
+          let outdatedHomeName: string | null = null;
+          let outdatedItemTitle: string | null = null;
+
+          if (!homeNameDiffers && !itemTitleDiffers) {
+            finalNeedsRewrite = false;
+          } else if (existingInHome.needsTagRewrite || tagHomeIsKnownOld || tagItemIsKnownOld) {
+            finalNeedsRewrite = true;
+            outdatedHomeName = homeNameDiffers ? payload.homeName : null;
+            outdatedItemTitle = itemTitleDiffers ? payload.itemTitle : null;
+          } else {
+            // Tag was updated on another phone -> automatically adopt new local names!
+            if (homeNameDiffers) {
+              const nextPrevHomes = [targetHome.name, ...(targetHome.previousNames ?? [])]
+                .map((n) => n.trim())
+                .filter(
+                  (n, idx, arr) => n.length > 0 && n !== payload.homeName && arr.indexOf(n) === idx
+                )
+                .slice(0, 6);
+              finalHome = {
+                ...targetHome,
+                name: payload.homeName,
+                previousNames: nextPrevHomes,
+              };
+              updatedHomes = updatedHomes.map((h) => (h.id === finalHome.id ? finalHome : h));
+              setHomes(updatedHomes);
+              syncedFromTag = true;
+            }
+            if (itemTitleDiffers) {
+              finalPrevTitles = [existingInHome.title, ...(existingInHome.previousTitles ?? [])]
+                .map((t) => t.trim())
+                .filter(
+                  (t, idx, arr) =>
+                    t.length > 0 && t !== payload.itemTitle && arr.indexOf(t) === idx
+                )
+                .slice(0, 6);
+              finalTitle = payload.itemTitle;
+              syncedFromTag = true;
+            }
+            finalNeedsRewrite = false;
+          }
+
           setAllItems((prev) =>
             prev.map((item) =>
               item.id === existingInHome.id
                 ? {
                     ...item,
+                    title: finalTitle,
+                    previousTitles: finalPrevTitles,
                     isChecked: true,
                     lastCheckedTimestamp: now,
                     nfcTagUid: normalizedUid,
                     nfcTagProgrammed: true,
+                    needsTagRewrite: finalNeedsRewrite,
+                    writtenHomeName: payload.homeName,
+                    writtenItemTitle: payload.itemTitle,
                   }
                 : item.nfcTagUid?.toUpperCase() === normalizedUid
-                  ? { ...item, nfcTagUid: null, nfcTagProgrammed: false }
+                  ? {
+                      ...item,
+                      nfcTagUid: null,
+                      nfcTagProgrammed: false,
+                      needsTagRewrite: false,
+                      writtenHomeName: null,
+                      writtenItemTitle: null,
+                    }
                   : item
             )
           );
-          showSnackbar(
-            i18nRef.current.t('snackbar.nfc_checked', {
-              title: existingInHome.title,
-              homeSuffix: ` (${targetHome.name})`,
-            })
-          );
-          appendLog(
-            'nfc',
-            `Offline-v2-Tag (${normalizedUid}) → Zuhause „${targetHome.name}“ aktiviert & „${existingInHome.title}“ abgehakt`
-          );
+
+          if (finalNeedsRewrite) {
+            setPendingTagRewrite({
+              itemId: existingInHome.id,
+              itemTitle: finalTitle,
+              homeId: finalHome.id,
+              homeName: finalHome.name,
+              tagUidHex: normalizedUid,
+              outdatedTagHomeName: outdatedHomeName,
+              outdatedTagItemTitle: outdatedItemTitle,
+            });
+            setNfcWriteState({
+              status: 'ready',
+              itemId: existingInHome.id,
+              itemTitle: finalTitle,
+              homeName: finalHome.name,
+            });
+            appendLog(
+              'nfc',
+              `Veralteter v2-Tag (${normalizedUid}) abgehakt → Dialog zum sofortigen Neubeschreiben geöffnet`
+            );
+          } else if (syncedFromTag) {
+            showSnackbar(
+              i18nRef.current.t('snackbar.nfc_synced_from_tag', {
+                title: finalTitle,
+                home: finalHome.name,
+              })
+            );
+            appendLog(
+              'nfc',
+              `Aktualisierter Partner-Tag (${normalizedUid}) → abgehakt & neuen Namen „${finalTitle}“ (${finalHome.name}) automatisch übernommen`
+            );
+          } else {
+            showSnackbar(
+              i18nRef.current.t('snackbar.nfc_checked', {
+                title: finalTitle,
+                homeSuffix: ` (${finalHome.name})`,
+              })
+            );
+            appendLog(
+              'nfc',
+              `Offline-v2-Tag (${normalizedUid}) → Zuhause „${finalHome.name}“ aktiviert & „${finalTitle}“ abgehakt`
+            );
+          }
         } else {
           const created: CheckItem = {
             id: createId(),
@@ -771,6 +1042,9 @@ export function useLeavingCheckState() {
             title: payload.itemTitle,
             nfcTagUid: normalizedUid,
             nfcTagProgrammed: true,
+            needsTagRewrite: false,
+            writtenHomeName: payload.homeName,
+            writtenItemTitle: payload.itemTitle,
             isChecked: true,
             lastCheckedTimestamp: now,
           };
@@ -815,19 +1089,47 @@ export function useLeavingCheckState() {
               : item
           )
         );
-        const homeTag = currentHomes.length > 1 ? ` (${targetHome.name})` : '';
-        showSnackbar(
-          i18nRef.current.t('snackbar.nfc_checked', {
-            title: existing.title,
-            homeSuffix: homeTag,
-          })
-        );
-        appendLog(
-          'nfc',
-          options?.fromClosedApp
-            ? `Hintergrund-Start per AAR (${normalizedUid}) → „${targetHome.name}“ geöffnet & „${existing.title}“ abgehakt`
-            : `Bekannter Sticker (${normalizedUid}) → „${existing.title}“ (${targetHome.name}) bestätigt`
-        );
+
+        const writtenHome = existing.writtenHomeName ?? targetHome.name;
+        const writtenTitle = existing.writtenItemTitle ?? existing.title;
+        const homeNameDiffers = !matchesTagField(writtenHome, targetHome.name);
+        const itemTitleDiffers = !matchesTagField(writtenTitle, existing.title);
+
+        if (existing.needsTagRewrite || homeNameDiffers || itemTitleDiffers) {
+          setPendingTagRewrite({
+            itemId: existing.id,
+            itemTitle: existing.title,
+            homeId: targetHome.id,
+            homeName: targetHome.name,
+            tagUidHex: normalizedUid,
+            outdatedTagHomeName: homeNameDiffers ? writtenHome : null,
+            outdatedTagItemTitle: itemTitleDiffers ? writtenTitle : null,
+          });
+          setNfcWriteState({
+            status: 'ready',
+            itemId: existing.id,
+            itemTitle: existing.title,
+            homeName: targetHome.name,
+          });
+          appendLog(
+            'nfc',
+            `Sticker (${normalizedUid}) abgehakt → älterer Name erkannt, Schreibmodus im Hinweis-Dialog aktiviert`
+          );
+        } else {
+          const homeTag = currentHomes.length > 1 ? ` (${targetHome.name})` : '';
+          showSnackbar(
+            i18nRef.current.t('snackbar.nfc_checked', {
+              title: existing.title,
+              homeSuffix: homeTag,
+            })
+          );
+          appendLog(
+            'nfc',
+            options?.fromClosedApp
+              ? `Hintergrund-Start per AAR (${normalizedUid}) → „${targetHome.name}“ geöffnet & „${existing.title}“ abgehakt`
+              : `Bekannter Sticker (${normalizedUid}) → „${existing.title}“ (${targetHome.name}) bestätigt`
+          );
+        }
       } else {
         const activeHomeObj =
           currentHomes.find((h) => h.id === currentActiveId) ?? currentHomes[0];
@@ -1437,6 +1739,7 @@ export function useLeavingCheckState() {
     setSettings(DEFAULT_SETTINGS);
     setSimulatedCurrentSsid(DEFAULT_HOMES[0].wifiSsids[0]);
     setPendingNewNfcItem(null);
+    setPendingTagRewrite(null);
     setNfcWriteState({ status: 'idle' });
     setInstalledAppVersion(INITIAL_APP_VERSION);
     setUpdateState({ status: 'idle' });
@@ -1456,6 +1759,7 @@ export function useLeavingCheckState() {
     permissions,
     setPermissions,
     pendingNewNfcItem,
+    pendingTagRewrite,
     nfcWriteState,
     snackbarMessage,
     activityLog,
@@ -1466,6 +1770,7 @@ export function useLeavingCheckState() {
     cachedApkBytes,
     selectHome,
     addHome,
+    renameHome,
     deleteHome,
     addWifiSsidToHome,
     removeWifiSsidFromHome,
@@ -1479,6 +1784,7 @@ export function useLeavingCheckState() {
     cancelNfcWrite,
     manualResetAll,
     handleNfcScan,
+    dismissPendingTagRewrite,
     confirmNewNfcItemName,
     dismissNewNfcItemDialog,
     toggleHomeWifiReset,

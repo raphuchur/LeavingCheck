@@ -8,7 +8,9 @@ data class CheckItem(
     val id: String = UUID.randomUUID().toString(),
     val homeId: String = DEFAULT_HOME_ID,
     val title: String,
+    val previousTitles: List<String> = emptyList(),
     val nfcTagUid: String? = null,
+    val needsTagRewrite: Boolean = false,
     val isChecked: Boolean = false,
     val lastCheckedTimestamp: Long? = null
 )

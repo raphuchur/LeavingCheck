@@ -45,6 +45,7 @@ import com.leavingcheck.app.ui.components.OnboardingTutorialDialog
 import com.leavingcheck.app.ui.components.SettingsBottomSheet
 import com.leavingcheck.app.ui.components.SettingsDestination
 import com.leavingcheck.app.ui.components.StatusSummaryCard
+import com.leavingcheck.app.ui.components.TagRewritePromptDialog
 import com.leavingcheck.app.ui.components.UpdateBannerCard
 import com.leavingcheck.app.viewmodel.LeavingCheckViewModel
 import com.leavingcheck.app.viewmodel.UpdateInstallAction
@@ -296,6 +297,14 @@ fun MainScreen(viewModel: LeavingCheckViewModel) {
         )
     }
 
+    uiState.pendingTagRewrite?.let { pending ->
+        TagRewritePromptDialog(
+            pending = pending,
+            writeStatus = uiState.nfcWriteStatus,
+            onDismissLater = viewModel::onDismissPendingTagRewrite
+        )
+    }
+
     if (showSettingsSheet) {
         SettingsBottomSheet(
             homes = uiState.homes,
@@ -306,6 +315,7 @@ fun MainScreen(viewModel: LeavingCheckViewModel) {
             initialExpandNewHome = settingsExpandNewHome,
             onSelectHome = viewModel::onSelectHome,
             onAddHome = viewModel::onAddHome,
+            onRenameHome = viewModel::onRenameHome,
             onDeleteHome = viewModel::onDeleteHome,
             onAddWifiSsidToHome = viewModel::onAddWifiSsidToHome,
             onRemoveWifiSsidFromHome = viewModel::onRemoveWifiSsidFromHome,

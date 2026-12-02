@@ -122,6 +122,28 @@ export function HardwareTestBench({
     });
   };
 
+  const handleSimulatePartnerRenamedTag = () => {
+    const partnerHome = homes.find((h) => h.id !== activeHome.id) ?? activeHome;
+    const sampleItem =
+      allItems.find((item) => item.homeId === partnerHome.id && item.nfcTagUid !== null) ??
+      linkedItems[0];
+    if (!sampleItem || !sampleItem.nfcTagUid) return;
+    const targetHome = homes.find((h) => h.id === sampleItem.homeId) ?? partnerHome;
+    const nextHomeName =
+      targetHome.name === 'Wohnung Julia' ? 'Bei Freundin (Neu)' : 'Wohnung Julia';
+    const nextItemTitle =
+      sampleItem.title === 'Herd & Espresso aus' ? 'Herd komplett aus' : 'Herd & Espresso aus';
+
+    onSimulateNfcScan(sampleItem.nfcTagUid, {
+      fromClosedApp: true,
+      sharedPayload: {
+        homeShareKey: targetHome.shareKey,
+        homeName: nextHomeName,
+        itemTitle: nextItemTitle,
+      },
+    });
+  };
+
   return (
     <div className="space-y-6">
       {/* Section 0: Interactive Android Homescreen Widget Preview */}
@@ -192,6 +214,17 @@ export function HardwareTestBench({
               <span>Partner-Tag (v2) scannen</span>
             </button>
 
+            {linkedItems.length > 0 && (
+              <button
+                type="button"
+                onClick={handleSimulatePartnerRenamedTag}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-xs font-medium text-slate-800 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
+              >
+                <RefreshCw className="h-4 w-4" />
+                <span>Umbenannten Partner-Tag testen</span>
+              </button>
+            )}
+
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -242,7 +275,11 @@ export function HardwareTestBench({
                             nfcWriteState.status !== 'ready' && Boolean(item.nfcTagProgrammed),
                         })
                       }
-                      className="flex min-h-[52px] items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-left transition-colors hover:border-blue-300 hover:bg-blue-50/60 dark:border-slate-800 dark:bg-slate-950/50 dark:hover:border-blue-800 dark:hover:bg-blue-950/30"
+                      className={`flex min-h-[52px] items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left transition-colors ${
+                        item.needsTagRewrite
+                          ? 'border-amber-300 bg-amber-50/60 hover:border-amber-400 hover:bg-amber-50 dark:border-amber-800/80 dark:bg-amber-950/30 dark:hover:border-amber-700'
+                          : 'border-slate-200 bg-slate-50/70 hover:border-blue-300 hover:bg-blue-50/60 dark:border-slate-800 dark:bg-slate-950/50 dark:hover:border-blue-800 dark:hover:bg-blue-950/30'
+                      }`}
                     >
                       <div className="min-w-0">
                         <div className="truncate text-sm font-medium text-slate-900 dark:text-slate-100">
@@ -254,9 +291,18 @@ export function HardwareTestBench({
                           <span className="font-mono">{item.nfcTagUid}</span>
                           {item.nfcTagProgrammed ? ' · v2+AAR' : ''}
                         </div>
+                        {item.needsTagRewrite && (
+                          <div className="truncate text-[11px] font-medium text-amber-700 dark:text-amber-400">
+                            {i18n.t('nfc.row_needs_rewrite')}
+                          </div>
+                        )}
                       </div>
                       <Nfc
-                        className="h-4 w-4 shrink-0 text-blue-700 dark:text-blue-400"
+                        className={`h-4 w-4 shrink-0 ${
+                          item.needsTagRewrite
+                            ? 'text-amber-600 dark:text-amber-400'
+                            : 'text-blue-700 dark:text-blue-400'
+                        }`}
                         aria-hidden="true"
                       />
                     </button>

@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.HelpOutline
@@ -119,6 +120,7 @@ fun SettingsBottomSheet(
     initialExpandNewHome: Boolean = false,
     onSelectHome: (String) -> Unit,
     onAddHome: (name: String, initialSsid: String?, addStarterItems: Boolean) -> Unit,
+    onRenameHome: (homeId: String, newName: String) -> Unit,
     onDeleteHome: (String) -> Unit,
     onAddWifiSsidToHome: (homeId: String, ssid: String) -> Unit,
     onRemoveWifiSsidFromHome: (homeId: String, ssid: String) -> Unit,
@@ -162,6 +164,7 @@ fun SettingsBottomSheet(
         mutableStateOf(WifiSsidReader.hasBackgroundLocationPermission(context))
     }
     var detectedHint by remember { mutableStateOf<String?>(null) }
+    var renameHomeTarget by remember { mutableStateOf<HomeProfile?>(null) }
 
     val editingHome = homes.firstOrNull { it.id == selectedHomeIdForEdit } ?: homes.first()
 
@@ -323,6 +326,7 @@ fun SettingsBottomSheet(
                                     selectedHomeIdForEdit = homeId
                                     onSelectHome(homeId)
                                 },
+                                onRequestRenameHome = { home -> renameHomeTarget = home },
                                 onDeleteHome = onDeleteHome,
                                 onRemoveWifiSsid = { ssid ->
                                     onRemoveWifiSsidFromHome(editingHome.id, ssid)
@@ -405,6 +409,17 @@ fun SettingsBottomSheet(
                 }
             }
         }
+    }
+
+    renameHomeTarget?.let { target ->
+        RenameHomeDialog(
+            currentName = target.name,
+            onDismiss = { renameHomeTarget = null },
+            onConfirm = { newName ->
+                onRenameHome(target.id, newName)
+                renameHomeTarget = null
+            }
+        )
     }
 }
 
@@ -621,6 +636,7 @@ private fun HomesAndWifiSubmenu(
     detectedHint: String?,
     strings: AppStrings,
     onSelectHomeForEdit: (String) -> Unit,
+    onRequestRenameHome: (HomeProfile) -> Unit,
     onDeleteHome: (String) -> Unit,
     onRemoveWifiSsid: (String) -> Unit,
     onRequestCurrentSsid: (String) -> Unit,
@@ -698,13 +714,22 @@ private fun HomesAndWifiSubmenu(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    if (homes.size > 1) {
-                        IconButton(onClick = { onDeleteHome(editingHome.id) }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { onRequestRenameHome(editingHome) }) {
                             Icon(
-                                imageVector = Icons.Rounded.DeleteOutline,
-                                contentDescription = strings["settings.delete_home_cd"],
-                                tint = MaterialTheme.colorScheme.error
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = strings["settings.rename_home_cd"],
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                        }
+                        if (homes.size > 1) {
+                            IconButton(onClick = { onDeleteHome(editingHome.id) }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    contentDescription = strings["settings.delete_home_cd"],
+                                    tint = MaterialTheme.colorScheme.error
+                                )
+                            }
                         }
                     }
                 }

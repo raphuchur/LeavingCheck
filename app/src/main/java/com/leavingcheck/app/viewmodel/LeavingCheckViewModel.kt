@@ -61,6 +61,13 @@ sealed interface UpdateInstallAction {
     data class OpenUnknownSourcesSettings(val intent: Intent) : UpdateInstallAction
 }
 
+data class PendingTagRewrite(
+    val item: CheckItem,
+    val home: HomeProfile,
+    val outdatedTagHomeName: String?,
+    val outdatedTagItemTitle: String?
+)
+
 data class LeavingCheckUiState(
     val homes: List<HomeProfile> = listOf(
         HomeProfile(
@@ -72,6 +79,7 @@ data class LeavingCheckUiState(
     val allItems: List<CheckItem> = emptyList(),
     val settings: AppSettingsState = AppSettingsState(),
     val pendingNewNfcItem: CheckItem? = null,
+    val pendingTagRewrite: PendingTagRewrite? = null,
     val nfcWriteStatus: NfcWriteStatus = NfcWriteStatus.Idle,
     val isLoaded: Boolean = false,
     val showTutorialReplay: Boolean = false,
@@ -116,6 +124,7 @@ class LeavingCheckViewModel(
         localizationManager.getStrings(uiState.value.settings.languageCode)
 
     private val pendingNewNfcItem = MutableStateFlow<CheckItem?>(null)
+    private val pendingTagRewrite = MutableStateFlow<PendingTagRewrite?>(null)
     private val nfcWriteStatus = MutableStateFlow<NfcWriteStatus>(NfcWriteStatus.Idle)
     private val showTutorialReplay = MutableStateFlow(false)
     private val updateStatus = MutableStateFlow<AppUpdateStatus>(AppUpdateStatus.Idle)
@@ -129,23 +138,30 @@ class LeavingCheckViewModel(
     private val _installActions = MutableSharedFlow<UpdateInstallAction>(extraBufferCapacity = 2)
     val installActions: SharedFlow<UpdateInstallAction> = _installActions.asSharedFlow()
 
-    val uiState: StateFlow<LeavingCheckUiState> = combine(
+    private val baseUiState = combine(
         repository.dataFlow,
         pendingNewNfcItem,
+        pendingTagRewrite,
         nfcWriteStatus,
-        showTutorialReplay,
-        updateStatus
-    ) { persisted, pendingNfc, writeStatus, tutorialReplay, currentUpdateStatus ->
+        showTutorialReplay
+    ) { persisted, pendingNfc, pendingRewrite, writeStatus, tutorialReplay ->
         LeavingCheckUiState(
             homes = persisted.homes,
             allItems = persisted.items,
             settings = persisted.settings,
             pendingNewNfcItem = pendingNfc,
+            pendingTagRewrite = pendingRewrite,
             nfcWriteStatus = writeStatus,
             isLoaded = true,
-            showTutorialReplay = tutorialReplay,
-            updateStatus = currentUpdateStatus
+            showTutorialReplay = tutorialReplay
         )
+    }
+
+    val uiState: StateFlow<LeavingCheckUiState> = combine(
+        baseUiState,
+        updateStatus
+    ) { state, currentUpdateStatus ->
+        state.copy(updateStatus = currentUpdateStatus)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -153,6 +169,7 @@ class LeavingCheckViewModel(
     )
 
     fun onSelectHome(homeId: String) {
+        pendingTagRewrite.value = null
         nfcWriteStatus.value = NfcWriteStatus.Idle
         viewModelScope.launch { repository.selectActiveHome(homeId) }
     }
@@ -168,8 +185,13 @@ class LeavingCheckViewModel(
 
     fun onRenameHome(homeId: String, newName: String) {
         viewModelScope.launch {
-            repository.renameHome(homeId, newName)
-            _snackbarMessages.tryEmit(strings()["snackbar.home_renamed"])
+            val linkedTagCount = repository.renameHome(homeId, newName)
+            val msgKey = if (linkedTagCount > 0) {
+                "snackbar.home_renamed_tags_hint"
+            } else {
+                "snackbar.home_renamed"
+            }
+            _snackbarMessages.tryEmit(strings()[msgKey])
         }
     }
 
@@ -177,6 +199,7 @@ class LeavingCheckViewModel(
         viewModelScope.launch {
             val deleted = repository.deleteHome(homeId)
             if (deleted) {
+                pendingTagRewrite.value = null
                 nfcWriteStatus.value = NfcWriteStatus.Idle
                 _snackbarMessages.tryEmit(strings()["snackbar.home_deleted"])
             } else {
@@ -211,12 +234,21 @@ class LeavingCheckViewModel(
     }
 
     fun onRenameItem(id: String, newTitle: String) {
-        viewModelScope.launch { repository.renameItem(id, newTitle) }
+        viewModelScope.launch {
+            val markedForRewrite = repository.renameItem(id, newTitle)
+            if (markedForRewrite) {
+                _snackbarMessages.tryEmit(strings()["snackbar.item_renamed_tag_hint"])
+            }
+        }
     }
 
     fun onDeleteItem(id: String) {
         val currentWrite = nfcWriteStatus.value
         if (currentWrite is NfcWriteStatus.ReadyToWrite && currentWrite.targetItem.id == id) {
+            nfcWriteStatus.value = NfcWriteStatus.Idle
+        }
+        if (pendingTagRewrite.value?.item?.id == id) {
+            pendingTagRewrite.value = null
             nfcWriteStatus.value = NfcWriteStatus.Idle
         }
         viewModelScope.launch { repository.deleteItem(id) }
@@ -288,19 +320,32 @@ class LeavingCheckViewModel(
                 is NfcWriteResult.Success -> {
                     repository.linkNfcTagToItem(targetItem.id, result.tagUidHex)
                     onHapticTrigger()
-                    nfcWriteStatus.value = NfcWriteStatus.Success(
-                        itemTitle = targetItem.title,
-                        homeName = targetHome.name,
-                        tagUidHex = result.tagUidHex,
-                        byteCount = result.byteCount
-                    )
-                    _snackbarMessages.tryEmit(
-                        s.format(
-                            "snackbar.nfc_written",
-                            "title" to targetItem.title,
-                            "home" to targetHome.name
+                    val wasRewritePrompt = pendingTagRewrite.value?.item?.id == targetItem.id
+                    if (wasRewritePrompt) {
+                        pendingTagRewrite.value = null
+                        nfcWriteStatus.value = NfcWriteStatus.Idle
+                        _snackbarMessages.tryEmit(
+                            s.format(
+                                "snackbar.nfc_tag_updated",
+                                "title" to targetItem.title,
+                                "home" to targetHome.name
+                            )
                         )
-                    )
+                    } else {
+                        nfcWriteStatus.value = NfcWriteStatus.Success(
+                            itemTitle = targetItem.title,
+                            homeName = targetHome.name,
+                            tagUidHex = result.tagUidHex,
+                            byteCount = result.byteCount
+                        )
+                        _snackbarMessages.tryEmit(
+                            s.format(
+                                "snackbar.nfc_written",
+                                "title" to targetItem.title,
+                                "home" to targetHome.name
+                            )
+                        )
+                    }
                 }
 
                 is NfcWriteResult.Error -> {
@@ -314,6 +359,11 @@ class LeavingCheckViewModel(
         }
     }
 
+    fun onDismissPendingTagRewrite() {
+        pendingTagRewrite.value = null
+        nfcWriteStatus.value = NfcWriteStatus.Idle
+    }
+
     fun onNfcTagScanned(
         tagUidHex: String?,
         payload: LeavingCheckNfcPayload? = null,
@@ -324,18 +374,39 @@ class LeavingCheckViewModel(
             when (val result = repository.handleNfcTagScanned(tagUidHex, payload)) {
                 is NfcScanResult.CheckedExisting -> {
                     onHapticTrigger()
-                    val homeSuffix = if (result.switchedHome || uiState.value.homes.size > 1) {
-                        " (${result.home.name})"
-                    } else {
-                        ""
-                    }
-                    _snackbarMessages.tryEmit(
-                        s.format(
-                            "snackbar.nfc_checked",
-                            "title" to result.item.title,
-                            "homeSuffix" to homeSuffix
+                    if (result.needsTagRewrite) {
+                        pendingTagRewrite.value = PendingTagRewrite(
+                            item = result.item,
+                            home = result.home,
+                            outdatedTagHomeName = result.outdatedTagHomeName,
+                            outdatedTagItemTitle = result.outdatedTagItemTitle
                         )
-                    )
+                        nfcWriteStatus.value = NfcWriteStatus.ReadyToWrite(
+                            targetItem = result.item,
+                            homeName = result.home.name
+                        )
+                    } else if (result.syncedNamesFromTag) {
+                        _snackbarMessages.tryEmit(
+                            s.format(
+                                "snackbar.nfc_synced_from_tag",
+                                "title" to result.item.title,
+                                "home" to result.home.name
+                            )
+                        )
+                    } else {
+                        val homeSuffix = if (result.switchedHome || uiState.value.homes.size > 1) {
+                            " (${result.home.name})"
+                        } else {
+                            ""
+                        }
+                        _snackbarMessages.tryEmit(
+                            s.format(
+                                "snackbar.nfc_checked",
+                                "title" to result.item.title,
+                                "homeSuffix" to homeSuffix
+                            )
+                        )
+                    }
                 }
 
                 is NfcScanResult.CreatedFromSharedTag -> {

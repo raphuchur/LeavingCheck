@@ -148,11 +148,13 @@ export default function App() {
                 permissions={state.permissions}
                 onUpdatePermissions={state.setPermissions}
                 pendingNewNfcItem={state.pendingNewNfcItem}
+                pendingTagRewrite={state.pendingTagRewrite}
                 nfcWriteState={state.nfcWriteState}
                 snackbarMessage={state.snackbarMessage}
                 isHighlighted={phoneHighlighted}
                 onSelectHome={state.selectHome}
                 onAddHome={state.addHome}
+                onRenameHome={state.renameHome}
                 onDeleteHome={state.deleteHome}
                 onAddWifiSsidToHome={state.addWifiSsidToHome}
                 onRemoveWifiSsidFromHome={state.removeWifiSsidFromHome}
@@ -167,6 +169,8 @@ export default function App() {
                 onManualReset={state.manualResetAll}
                 onConfirmNewNfcName={state.confirmNewNfcItemName}
                 onDismissNewNfcDialog={state.dismissNewNfcItemDialog}
+                onDismissPendingTagRewrite={state.dismissPendingTagRewrite}
+                onSimulateRewriteTap={(uid) => state.handleNfcScan(uid, { fromClosedApp: false })}
                 onToggleHomeWifiReset={state.toggleHomeWifiReset}
                 onSelectMinAwayMinutes={state.setMinAwayMinutes}
                 onUpdateDailyTimeReset={state.updateDailyTimeReset}
