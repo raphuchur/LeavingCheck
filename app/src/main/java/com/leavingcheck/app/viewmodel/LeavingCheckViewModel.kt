@@ -1,6 +1,7 @@
 package com.leavingcheck.app.viewmodel
 
 import android.content.Intent
+import android.net.Uri
 import android.nfc.Tag
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -9,9 +10,13 @@ import com.leavingcheck.app.BuildConfig
 import com.leavingcheck.app.data.AppSettingsState
 import com.leavingcheck.app.data.AppThemeMode
 import com.leavingcheck.app.data.AutoResetEvent
+import com.leavingcheck.app.data.BackupCodec
+import com.leavingcheck.app.data.BackupFileManager
+import com.leavingcheck.app.data.BackupImportMode
 import com.leavingcheck.app.data.CheckItem
 import com.leavingcheck.app.data.DEFAULT_HOME_ID
 import com.leavingcheck.app.data.HomeProfile
+import com.leavingcheck.app.data.LeavingCheckBackup
 import com.leavingcheck.app.data.LeavingCheckRepository
 import com.leavingcheck.app.data.NfcScanResult
 import com.leavingcheck.app.data.generateHomeShareKey
@@ -88,7 +93,8 @@ data class LeavingCheckUiState(
     val nfcWriteStatus: NfcWriteStatus = NfcWriteStatus.Idle,
     val isLoaded: Boolean = false,
     val showTutorialReplay: Boolean = false,
-    val updateStatus: AppUpdateStatus = AppUpdateStatus.Idle
+    val updateStatus: AppUpdateStatus = AppUpdateStatus.Idle,
+    val pendingBackupImport: LeavingCheckBackup? = null
 ) {
     val activeHome: HomeProfile
         get() = homes.firstOrNull { it.id == settings.activeHomeId } ?: homes.first()
@@ -117,7 +123,8 @@ data class LeavingCheckUiState(
 class LeavingCheckViewModel(
     private val repository: LeavingCheckRepository,
     private val updateManager: AppUpdateManager,
-    private val localizationManager: LocalizationManager
+    private val localizationManager: LocalizationManager,
+    private val backupFileManager: BackupFileManager
 ) : ViewModel() {
 
     val availableLanguages: List<LanguageOption>
@@ -133,6 +140,7 @@ class LeavingCheckViewModel(
     private val nfcWriteStatus = MutableStateFlow<NfcWriteStatus>(NfcWriteStatus.Idle)
     private val showTutorialReplay = MutableStateFlow(false)
     private val updateStatus = MutableStateFlow<AppUpdateStatus>(AppUpdateStatus.Idle)
+    private val pendingBackupImport = MutableStateFlow<LeavingCheckBackup?>(null)
 
     private var hasAttemptedStartupUpdateCheck = false
     private var downloadJob: Job? = null
@@ -142,6 +150,9 @@ class LeavingCheckViewModel(
 
     private val _installActions = MutableSharedFlow<UpdateInstallAction>(extraBufferCapacity = 2)
     val installActions: SharedFlow<UpdateInstallAction> = _installActions.asSharedFlow()
+
+    private val _shareBackupIntents = MutableSharedFlow<Intent>(extraBufferCapacity = 2)
+    val shareBackupIntents: SharedFlow<Intent> = _shareBackupIntents.asSharedFlow()
 
     private val baseUiState = combine(
         repository.dataFlow,
@@ -164,9 +175,13 @@ class LeavingCheckViewModel(
 
     val uiState: StateFlow<LeavingCheckUiState> = combine(
         baseUiState,
-        updateStatus
-    ) { state, currentUpdateStatus ->
-        state.copy(updateStatus = currentUpdateStatus)
+        updateStatus,
+        pendingBackupImport
+    ) { state, currentUpdateStatus, pendingBackup ->
+        state.copy(
+            updateStatus = currentUpdateStatus,
+            pendingBackupImport = pendingBackup
+        )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -763,14 +778,103 @@ class LeavingCheckViewModel(
         }
     }
 
+    fun onShareBackup() {
+        viewModelScope.launch {
+            val s = strings()
+            val snapshot = repository.createBackupSnapshot(BuildConfig.VERSION_NAME)
+            val jsonText = BackupCodec.encode(snapshot)
+            backupFileManager.createShareBackupIntent(jsonText, s)
+                .onSuccess { chooserIntent ->
+                    _shareBackupIntents.tryEmit(chooserIntent)
+                }
+                .onFailure { error ->
+                    _snackbarMessages.tryEmit(error.message ?: s["backup.err_share_failed"])
+                }
+        }
+    }
+
+    fun onSaveBackupToUri(uri: Uri) {
+        viewModelScope.launch {
+            val s = strings()
+            val snapshot = repository.createBackupSnapshot(BuildConfig.VERSION_NAME)
+            val jsonText = BackupCodec.encode(snapshot)
+            backupFileManager.writeBackupToUri(uri, jsonText, s)
+                .onSuccess {
+                    _snackbarMessages.tryEmit(s["snackbar.backup_saved"])
+                }
+                .onFailure { error ->
+                    _snackbarMessages.tryEmit(error.message ?: s["backup.err_write_failed"])
+                }
+        }
+    }
+
+    fun onImportBackupUriSelected(uri: Uri) {
+        viewModelScope.launch {
+            val s = strings()
+            backupFileManager.readBackupFromUri(uri, s)
+                .onSuccess { backup ->
+                    pendingBackupImport.value = backup
+                }
+                .onFailure { error ->
+                    _snackbarMessages.tryEmit(error.message ?: s["backup.err_read_failed"])
+                }
+        }
+    }
+
+    fun onDismissPendingBackupImport() {
+        pendingBackupImport.value = null
+    }
+
+    fun onConfirmBackupImport(mode: BackupImportMode, applySettingsOnMerge: Boolean) {
+        val backup = pendingBackupImport.value ?: return
+        pendingBackupImport.value = null
+        pendingTagRewrite.value = null
+        nfcWriteStatus.value = NfcWriteStatus.Idle
+        viewModelScope.launch {
+            val outcome = repository.importBackup(
+                backup = backup,
+                mode = mode,
+                applySettingsOnMerge = applySettingsOnMerge
+            )
+            val s = strings()
+            val msg = when (outcome.mode) {
+                BackupImportMode.REPLACE -> s.format(
+                    "snackbar.backup_imported_replace",
+                    "homes" to outcome.totalHomes,
+                    "items" to outcome.totalItems
+                )
+                BackupImportMode.MERGE -> if (outcome.addedHomes > 0 || outcome.addedItems > 0) {
+                    s.format(
+                        "snackbar.backup_imported_merge",
+                        "homes" to outcome.addedHomes,
+                        "items" to outcome.addedItems
+                    )
+                } else {
+                    s.format(
+                        "snackbar.backup_imported_merge_updated",
+                        "homes" to outcome.totalHomes,
+                        "items" to outcome.totalItems
+                    )
+                }
+            }
+            _snackbarMessages.tryEmit(msg)
+        }
+    }
+
     class Factory(
         private val repository: LeavingCheckRepository,
         private val updateManager: AppUpdateManager,
-        private val localizationManager: LocalizationManager
+        private val localizationManager: LocalizationManager,
+        private val backupFileManager: BackupFileManager
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return LeavingCheckViewModel(repository, updateManager, localizationManager) as T
+            return LeavingCheckViewModel(
+                repository,
+                updateManager,
+                localizationManager,
+                backupFileManager
+            ) as T
         }
     }
 }

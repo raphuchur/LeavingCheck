@@ -129,6 +129,39 @@ export interface AndroidProjectFile {
   content: string;
 }
 
+export type BackupImportMode = 'replace' | 'merge';
+
+export interface BackupSettingsSnapshot {
+  activeHomeId: string;
+  homeWifiResetEnabled: boolean;
+  minAwayMinutesForReset: number;
+  dailyTimeResetEnabled: boolean;
+  dailyResetTime: string;
+  themeMode: AppThemeMode;
+  languageCode: string;
+  autoUpdateCheckEnabled: boolean;
+}
+
+export interface BackupSummary {
+  exportedAt: number;
+  appVersion: string;
+  homeCount: number;
+  itemCount: number;
+  nfcTagCount: number;
+  wifiCount: number;
+}
+
+export interface PendingBackupImport {
+  format: string;
+  schemaVersion: number;
+  exportedAt: number;
+  appVersion: string;
+  homes: HomeProfile[];
+  items: CheckItem[];
+  settings: BackupSettingsSnapshot;
+  summary: BackupSummary;
+}
+
 export interface ActivityLogEntry {
   id: string;
   timestamp: number;

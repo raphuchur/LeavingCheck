@@ -4,14 +4,23 @@ import {
   AppSettingsState,
   AppThemeMode,
   AppUpdateState,
+  BackupImportMode,
   CheckItem,
   HomeProfile,
   NfcWriteState,
+  PendingBackupImport,
   PendingTagRewrite,
   ReleaseUpdateInfo,
   SharedNfcTagPayload,
   WifiPermissionState,
 } from '../types/leavingCheck';
+import {
+  buildLeavingCheckBackupJson,
+  downloadBackupFile,
+  getDefaultBackupFilename,
+  parseAndValidateBackupJson,
+  shareBackupFile,
+} from '../utils/backup';
 import { AppTranslator, createTranslator, LANGUAGE_SYSTEM } from '../utils/i18n';
 
 const STORAGE_KEY_HOMES = 'leavingcheck_homes_v1';
@@ -427,6 +436,7 @@ export function useLeavingCheckState() {
   const [installedAppVersion, setInstalledAppVersion] = useState<string>(INITIAL_APP_VERSION);
   const [updateState, setUpdateState] = useState<AppUpdateState>({ status: 'idle' });
   const [cachedApkBytes, setCachedApkBytes] = useState<number>(0);
+  const [pendingBackupImport, setPendingBackupImport] = useState<PendingBackupImport | null>(null);
 
   const i18n = useMemo(
     () => createTranslator(settings.languageCode),
@@ -2090,6 +2100,334 @@ export function useLeavingCheckState() {
     [appendLog, cachedApkBytes, clearDownloadTimer, showSnackbar]
   );
 
+  const saveBackupFile = useCallback(() => {
+    try {
+      const jsonText = buildLeavingCheckBackupJson(
+        homesRef.current,
+        itemsRef.current,
+        settingsRef.current,
+        installedAppVersion
+      );
+      const filename = getDefaultBackupFilename();
+      downloadBackupFile(jsonText, filename);
+      showSnackbar(i18nRef.current.t('snackbar.backup_saved'));
+      appendLog(
+        'check',
+        `Backup „${filename}“ gespeichert (${homesRef.current.length} Zuhause, ${itemsRef.current.length} Prüfpunkte)`
+      );
+    } catch {
+      showSnackbar(i18nRef.current.t('backup.err_write_failed'));
+    }
+  }, [appendLog, installedAppVersion, showSnackbar]);
+
+  const shareBackup = useCallback(async () => {
+    try {
+      const jsonText = buildLeavingCheckBackupJson(
+        homesRef.current,
+        itemsRef.current,
+        settingsRef.current,
+        installedAppVersion
+      );
+      const filename = getDefaultBackupFilename();
+      const outcome = await shareBackupFile(
+        jsonText,
+        filename,
+        i18nRef.current.t('backup.share_chooser_title')
+      );
+      if (outcome === 'shared') {
+        showSnackbar(i18nRef.current.t('snackbar.backup_shared'));
+        appendLog('check', `Backup „${filename}“ über Teilen-Menü geteilt`);
+      } else if (outcome === 'downloaded') {
+        showSnackbar(i18nRef.current.t('snackbar.backup_saved'));
+        appendLog('check', `Backup „${filename}“ heruntergeladen (Teilen-Fallback)`);
+      }
+    } catch {
+      showSnackbar(i18nRef.current.t('backup.err_share_failed'));
+    }
+  }, [appendLog, installedAppVersion, showSnackbar]);
+
+  const selectBackupFileText = useCallback(
+    (rawText: string, fileSizeBytes?: number) => {
+      if (typeof fileSizeBytes === 'number' && fileSizeBytes > 5 * 1024 * 1024) {
+        showSnackbar(i18nRef.current.t('backup.err_too_large'));
+        return;
+      }
+      const result = parseAndValidateBackupJson(rawText, i18nRef.current);
+      if (!result.ok) {
+        showSnackbar(result.error);
+        return;
+      }
+      setPendingBackupImport(result.backup);
+    },
+    [showSnackbar]
+  );
+
+  const dismissPendingBackupImport = useCallback(() => {
+    setPendingBackupImport(null);
+  }, []);
+
+  const confirmBackupImport = useCallback(
+    (mode: BackupImportMode, applySettingsOnMerge: boolean) => {
+      const backup = pendingBackupImport;
+      if (!backup) return;
+      setPendingBackupImport(null);
+      setPendingTagRewrite(null);
+      setNfcWriteState({ status: 'idle' });
+
+      if (mode === 'replace') {
+        const seenUids = new Set<string>();
+        const cleanItems = backup.items.map((item) => {
+          const uid = item.nfcTagUid?.trim().toUpperCase() || null;
+          if (uid && seenUids.has(uid)) {
+            return {
+              ...item,
+              nfcTagUid: null,
+              nfcTagProgrammed: false,
+              needsTagRewrite: false,
+              tagWifiOmittedForSpace: false,
+            };
+          }
+          if (uid) seenUids.add(uid);
+          return { ...item, nfcTagUid: uid };
+        });
+
+        setHomes(backup.homes);
+        setAllItems(cleanItems);
+        setSettings((prev) => ({
+          ...prev,
+          activeHomeId: backup.settings.activeHomeId,
+          homeWifiResetEnabled: backup.settings.homeWifiResetEnabled,
+          minAwayMinutesForReset: backup.settings.minAwayMinutesForReset,
+          dailyTimeResetEnabled: backup.settings.dailyTimeResetEnabled,
+          dailyResetTime: backup.settings.dailyResetTime,
+          themeMode: backup.settings.themeMode,
+          languageCode: backup.settings.languageCode,
+          autoUpdateCheckEnabled: backup.settings.autoUpdateCheckEnabled,
+          lastDailyResetDate: null,
+          lastAutoResetTimestamp: null,
+          dismissedUpdateVersion: null,
+        }));
+
+        showSnackbar(
+          i18nRef.current.t('snackbar.backup_imported_replace', {
+            homes: backup.homes.length,
+            items: cleanItems.length,
+          })
+        );
+        appendLog(
+          'reset',
+          `Backup importiert (Alles ersetzt): ${backup.homes.length} Zuhause & ${cleanItems.length} Prüfpunkte`
+        );
+        return;
+      }
+
+      // MERGE mode
+      const nextHomes: HomeProfile[] = homesRef.current.map((h) => ({
+        ...h,
+        wifiSsids: [...h.wifiSsids],
+        previousNames: [...(h.previousNames ?? [])],
+      }));
+      const nextItems: CheckItem[] = itemsRef.current.map((i) => ({
+        ...i,
+        previousTitles: [...(i.previousTitles ?? [])],
+      }));
+      const importedHomeIdToLocal = new Map<string, string>();
+      let addedHomes = 0;
+      let addedItems = 0;
+
+      for (const importedHome of backup.homes) {
+        const importedKey = !isLegacySharedHomeKey(importedHome.shareKey)
+          ? importedHome.shareKey
+          : null;
+        const matchIndex = nextHomes.findIndex(
+          (local) =>
+            (importedKey !== null &&
+              local.shareKey.toLowerCase() === importedKey.toLowerCase()) ||
+            importedHome.wifiSsids.some((ssid) => matchesHomeWifi(local, ssid)) ||
+            local.id === importedHome.id
+        );
+
+        if (matchIndex >= 0) {
+          const localHome = nextHomes[matchIndex];
+          const otherWifis = new Set(
+            nextHomes
+              .filter((_, idx) => idx !== matchIndex)
+              .flatMap((h) => h.wifiSsids)
+              .map((s) => s.trim().toLowerCase())
+          );
+          const mergedWifis = [...localHome.wifiSsids];
+          for (const ssid of importedHome.wifiSsids) {
+            const clean = ssid.trim();
+            const lower = clean.toLowerCase();
+            if (
+              clean &&
+              !otherWifis.has(lower) &&
+              !mergedWifis.some((existing) => existing.toLowerCase() === lower)
+            ) {
+              mergedWifis.push(clean);
+            }
+          }
+          const mergedPrevNames = Array.from(
+            new Set([
+              ...(localHome.previousNames ?? []),
+              ...(importedHome.previousNames ?? []),
+            ])
+          )
+            .filter((n) => n && n !== localHome.name)
+            .slice(0, 6);
+
+          nextHomes[matchIndex] = {
+            ...localHome,
+            wifiSsids: mergedWifis,
+            previousNames: mergedPrevNames,
+          };
+          importedHomeIdToLocal.set(importedHome.id, localHome.id);
+        } else {
+          const takenWifis = new Set(
+            nextHomes.flatMap((h) => h.wifiSsids).map((s) => s.trim().toLowerCase())
+          );
+          const safeWifis = importedHome.wifiSsids.filter(
+            (s) => !takenWifis.has(s.trim().toLowerCase())
+          );
+          const safeName = disambiguateHomeName(
+            importedHome.name,
+            safeWifis[0] ?? null,
+            nextHomes
+          );
+          const safeId = nextHomes.some((h) => h.id === importedHome.id)
+            ? createId()
+            : importedHome.id;
+          const created: HomeProfile = {
+            ...importedHome,
+            id: safeId,
+            shareKey: importedKey ?? createShareKey(),
+            name: safeName,
+            wifiSsids: safeWifis,
+            wasAwayFromWifi: false,
+            leftWifiTimestamp: null,
+            lastAutoResetTimestamp: null,
+          };
+          nextHomes.push(created);
+          importedHomeIdToLocal.set(importedHome.id, created.id);
+          addedHomes += 1;
+        }
+      }
+
+      const fallbackHomeId = nextHomes[0].id;
+      for (const importedItem of backup.items) {
+        const targetHomeId = importedHomeIdToLocal.get(importedItem.homeId) ?? fallbackHomeId;
+        const importedUid = importedItem.nfcTagUid?.trim().toUpperCase() || null;
+
+        const matchIndex = nextItems.findIndex(
+          (local) =>
+            local.homeId === targetHomeId &&
+            (local.id === importedItem.id ||
+              (importedUid !== null &&
+                local.nfcTagUid?.toUpperCase() === importedUid) ||
+              local.title.toLowerCase() === importedItem.title.toLowerCase())
+        );
+
+        if (matchIndex >= 0) {
+          const localItem = nextItems[matchIndex];
+          const resolvedUid = localItem.nfcTagUid ?? importedUid;
+          if (!localItem.nfcTagUid && importedUid) {
+            for (let i = 0; i < nextItems.length; i += 1) {
+              if (i !== matchIndex && nextItems[i].nfcTagUid?.toUpperCase() === importedUid) {
+                nextItems[i] = {
+                  ...nextItems[i],
+                  nfcTagUid: null,
+                  nfcTagProgrammed: false,
+                  needsTagRewrite: false,
+                  tagWifiOmittedForSpace: false,
+                };
+              }
+            }
+          }
+          const mergedPrevTitles = Array.from(
+            new Set([
+              ...(localItem.previousTitles ?? []),
+              ...(importedItem.previousTitles ?? []),
+            ])
+          )
+            .filter((t) => t && t !== localItem.title)
+            .slice(0, 6);
+          const newestTs =
+            localItem.lastCheckedTimestamp != null && importedItem.lastCheckedTimestamp != null
+              ? Math.max(localItem.lastCheckedTimestamp, importedItem.lastCheckedTimestamp)
+              : localItem.lastCheckedTimestamp ?? importedItem.lastCheckedTimestamp ?? null;
+
+          nextItems[matchIndex] = {
+            ...localItem,
+            nfcTagUid: resolvedUid,
+            nfcTagProgrammed: Boolean(resolvedUid),
+            previousTitles: mergedPrevTitles,
+            lastCheckedTimestamp: newestTs,
+          };
+        } else {
+          if (importedUid) {
+            for (let i = 0; i < nextItems.length; i += 1) {
+              if (nextItems[i].nfcTagUid?.toUpperCase() === importedUid) {
+                nextItems[i] = {
+                  ...nextItems[i],
+                  nfcTagUid: null,
+                  nfcTagProgrammed: false,
+                  needsTagRewrite: false,
+                  tagWifiOmittedForSpace: false,
+                };
+              }
+            }
+          }
+          const safeItemId = nextItems.some((i) => i.id === importedItem.id)
+            ? createId()
+            : importedItem.id;
+          nextItems.push({
+            ...importedItem,
+            id: safeItemId,
+            homeId: targetHomeId,
+            nfcTagUid: importedUid,
+          });
+          addedItems += 1;
+        }
+      }
+
+      setHomes(nextHomes);
+      setAllItems(nextItems);
+      if (applySettingsOnMerge) {
+        setSettings((prev) => ({
+          ...prev,
+          homeWifiResetEnabled: backup.settings.homeWifiResetEnabled,
+          minAwayMinutesForReset: backup.settings.minAwayMinutesForReset,
+          dailyTimeResetEnabled: backup.settings.dailyTimeResetEnabled,
+          dailyResetTime: backup.settings.dailyResetTime,
+          themeMode: backup.settings.themeMode,
+          languageCode: backup.settings.languageCode,
+          autoUpdateCheckEnabled: backup.settings.autoUpdateCheckEnabled,
+        }));
+      }
+
+      if (addedHomes > 0 || addedItems > 0) {
+        showSnackbar(
+          i18nRef.current.t('snackbar.backup_imported_merge', {
+            homes: addedHomes,
+            items: addedItems,
+          })
+        );
+      } else {
+        showSnackbar(
+          i18nRef.current.t('snackbar.backup_imported_merge_updated', {
+            homes: nextHomes.length,
+            items: nextItems.length,
+          })
+        );
+      }
+      appendLog(
+        'check',
+        `Backup zusammengeführt (+${addedHomes} Zuhause, +${addedItems} Prüfpunkte · gesamt ${nextHomes.length}/${nextItems.length})`
+      );
+    },
+    [appendLog, pendingBackupImport, showSnackbar]
+  );
+
   const resetDemoData = useCallback(() => {
     clearDownloadTimer();
     setHomes(DEFAULT_HOMES);
@@ -2098,6 +2436,7 @@ export function useLeavingCheckState() {
     setSimulatedCurrentSsid(DEFAULT_HOMES[0].wifiSsids[0]);
     setPendingNewNfcItem(null);
     setPendingTagRewrite(null);
+    setPendingBackupImport(null);
     setNfcWriteState({ status: 'idle' });
     setInstalledAppVersion(INITIAL_APP_VERSION);
     setUpdateState({ status: 'idle' });
@@ -2118,6 +2457,7 @@ export function useLeavingCheckState() {
     setPermissions,
     pendingNewNfcItem,
     pendingTagRewrite,
+    pendingBackupImport,
     nfcWriteState,
     snackbarMessage,
     activityLog,
@@ -2166,6 +2506,11 @@ export function useLeavingCheckState() {
     simulateDailyResetReached,
     notifyWidgetOpenedApp,
     startWebNfcListener,
+    saveBackupFile,
+    shareBackup,
+    selectBackupFileText,
+    dismissPendingBackupImport,
+    confirmBackupImport,
     resetDemoData,
   };
 }

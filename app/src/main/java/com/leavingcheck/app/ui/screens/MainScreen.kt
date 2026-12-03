@@ -96,6 +96,14 @@ fun MainScreen(viewModel: LeavingCheckViewModel) {
         }
     }
 
+    LaunchedEffect(viewModel, context) {
+        viewModel.shareBackupIntents.collectLatest { shareIntent ->
+            runCatching { context.startActivity(shareIntent) }.onFailure {
+                snackbarHostState.showSnackbar(strings["backup.err_share_failed"])
+            }
+        }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -308,9 +316,11 @@ fun MainScreen(viewModel: LeavingCheckViewModel) {
     if (showSettingsSheet) {
         SettingsBottomSheet(
             homes = uiState.homes,
+            allItems = uiState.allItems,
             activeHomeId = uiState.activeHome.id,
             settings = uiState.settings,
             updateStatus = uiState.updateStatus,
+            pendingBackupImport = uiState.pendingBackupImport,
             initialDestination = settingsStartDestination,
             initialExpandNewHome = settingsExpandNewHome,
             onSelectHome = viewModel::onSelectHome,
@@ -326,6 +336,11 @@ fun MainScreen(viewModel: LeavingCheckViewModel) {
             availableLanguages = viewModel.availableLanguages,
             systemLanguageName = viewModel.getSystemLanguageDisplayName(),
             onSelectLanguage = viewModel::onSelectLanguage,
+            onShareBackup = viewModel::onShareBackup,
+            onSaveBackupToUri = viewModel::onSaveBackupToUri,
+            onImportBackupUriSelected = viewModel::onImportBackupUriSelected,
+            onConfirmBackupImport = viewModel::onConfirmBackupImport,
+            onDismissPendingBackupImport = viewModel::onDismissPendingBackupImport,
             onToggleAutoUpdateCheck = viewModel::onToggleAutoUpdateCheck,
             onCheckForUpdates = viewModel::onCheckForUpdatesManual,
             onDownloadUpdate = viewModel::onStartApkDownload,

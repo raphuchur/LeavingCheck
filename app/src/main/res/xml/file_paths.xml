@@ -4,4 +4,8 @@
     <cache-path
         name="apk_updates"
         path="updates/" />
+    <!-- Temporäre Backup-Dateien zum Teilen über das Android-Teilen-Menü -->
+    <cache-path
+        name="backups"
+        path="backups/" />
 </paths>

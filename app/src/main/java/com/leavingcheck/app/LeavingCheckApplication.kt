@@ -1,6 +1,7 @@
 package com.leavingcheck.app
 
 import android.app.Application
+import com.leavingcheck.app.data.BackupFileManager
 import com.leavingcheck.app.data.LeavingCheckRepository
 import com.leavingcheck.app.i18n.LocalizationManager
 import com.leavingcheck.app.update.AppUpdateManager
@@ -23,16 +24,21 @@ class LeavingCheckApplication : Application() {
     lateinit var updateManager: AppUpdateManager
         private set
 
+    lateinit var backupFileManager: BackupFileManager
+        private set
+
     override fun onCreate() {
         super.onCreate()
         localizationManager = LocalizationManager(this)
         repository = LeavingCheckRepository(this, localizationManager)
         updateManager = AppUpdateManager(this)
+        backupFileManager = BackupFileManager(this)
         HomeWifiWorkScheduler.schedule(this)
 
         appScope.launch {
             repository.ensureUniqueHomeShareKeys()
             updateManager.cleanupUnusedApks(BuildConfig.VERSION_NAME)
+            backupFileManager.cleanupTempBackupFiles()
         }
     }
 }

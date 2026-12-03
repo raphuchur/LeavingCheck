@@ -27,7 +27,12 @@ class MainActivity : ComponentActivity() {
 
     private val viewModel: LeavingCheckViewModel by viewModels {
         val app = application as LeavingCheckApplication
-        LeavingCheckViewModel.Factory(app.repository, app.updateManager, app.localizationManager)
+        LeavingCheckViewModel.Factory(
+            app.repository,
+            app.updateManager,
+            app.localizationManager,
+            app.backupFileManager
+        )
     }
 
     private var nfcAdapter: NfcAdapter? = null

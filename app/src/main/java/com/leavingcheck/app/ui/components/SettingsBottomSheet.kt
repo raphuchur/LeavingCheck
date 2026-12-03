@@ -35,6 +35,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Code
@@ -49,9 +50,13 @@ import androidx.compose.material.icons.rounded.InstallMobile
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -68,6 +73,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -87,7 +93,11 @@ import androidx.compose.ui.unit.dp
 import com.leavingcheck.app.BuildConfig
 import com.leavingcheck.app.data.AppSettingsState
 import com.leavingcheck.app.data.AppThemeMode
+import com.leavingcheck.app.data.BackupFileManager
+import com.leavingcheck.app.data.BackupImportMode
+import com.leavingcheck.app.data.CheckItem
 import com.leavingcheck.app.data.HomeProfile
+import com.leavingcheck.app.data.LeavingCheckBackup
 import com.leavingcheck.app.i18n.AppStrings
 import com.leavingcheck.app.i18n.LANGUAGE_SYSTEM
 import com.leavingcheck.app.i18n.LanguageOption
@@ -96,6 +106,9 @@ import com.leavingcheck.app.update.AppUpdateManager
 import com.leavingcheck.app.update.AppUpdateStatus
 import com.leavingcheck.app.update.ReleaseUpdateInfo
 import com.leavingcheck.app.wifi.WifiSsidReader
+import java.text.DateFormat
+import java.util.Date
+import java.util.Locale
 
 private const val GITHUB_REPO_URL = "https://github.com/raphuchur/LeavingCheck"
 private val MIN_AWAY_PRESETS = listOf(0, 5, 10, 15, 30, 60)
@@ -106,6 +119,7 @@ enum class SettingsDestination {
     HOMES,
     AUTO_RESET,
     APPEARANCE,
+    BACKUP,
     UPDATES_HELP
 }
 
@@ -113,9 +127,11 @@ enum class SettingsDestination {
 @Composable
 fun SettingsBottomSheet(
     homes: List<HomeProfile>,
+    allItems: List<CheckItem>,
     activeHomeId: String,
     settings: AppSettingsState,
     updateStatus: AppUpdateStatus,
+    pendingBackupImport: LeavingCheckBackup?,
     initialDestination: SettingsDestination = SettingsDestination.OVERVIEW,
     initialExpandNewHome: Boolean = false,
     onSelectHome: (String) -> Unit,
@@ -131,6 +147,11 @@ fun SettingsBottomSheet(
     availableLanguages: List<LanguageOption>,
     systemLanguageName: String,
     onSelectLanguage: (String) -> Unit,
+    onShareBackup: () -> Unit,
+    onSaveBackupToUri: (Uri) -> Unit,
+    onImportBackupUriSelected: (Uri) -> Unit,
+    onConfirmBackupImport: (mode: BackupImportMode, applySettingsOnMerge: Boolean) -> Unit,
+    onDismissPendingBackupImport: () -> Unit,
     onToggleAutoUpdateCheck: (Boolean) -> Unit,
     onCheckForUpdates: () -> Unit,
     onDownloadUpdate: (ReleaseUpdateInfo) -> Unit,
@@ -214,6 +235,22 @@ fun SettingsBottomSheet(
         }
     }
 
+    val createBackupDocumentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            onSaveBackupToUri(uri)
+        }
+    }
+
+    val openBackupDocumentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            onImportBackupUriSelected(uri)
+        }
+    }
+
     BackHandler(enabled = currentDestination != SettingsDestination.OVERVIEW) {
         currentDestination = SettingsDestination.OVERVIEW
     }
@@ -249,6 +286,7 @@ fun SettingsBottomSheet(
                         SettingsDestination.HOMES -> strings["settings.cat_homes"]
                         SettingsDestination.AUTO_RESET -> strings["settings.cat_reset"]
                         SettingsDestination.APPEARANCE -> strings["settings.cat_appearance"]
+                        SettingsDestination.BACKUP -> strings["settings.cat_backup"]
                         SettingsDestination.UPDATES_HELP -> strings["settings.cat_updates_help"]
                     },
                     style = MaterialTheme.typography.titleLarge,
@@ -297,6 +335,7 @@ fun SettingsBottomSheet(
                         SettingsDestination.OVERVIEW -> {
                             SettingsOverviewContent(
                                 homes = homes,
+                                allItems = allItems,
                                 settings = settings,
                                 updateStatus = updateStatus,
                                 availableLanguages = availableLanguages,
@@ -383,6 +422,30 @@ fun SettingsBottomSheet(
                             )
                         }
 
+                        SettingsDestination.BACKUP -> {
+                            BackupAndExportSubmenu(
+                                homes = homes,
+                                allItems = allItems,
+                                strings = strings,
+                                onShareBackup = onShareBackup,
+                                onSaveBackupFile = {
+                                    createBackupDocumentLauncher.launch(
+                                        BackupFileManager.defaultBackupFileName()
+                                    )
+                                },
+                                onChooseImportFile = {
+                                    openBackupDocumentLauncher.launch(
+                                        arrayOf(
+                                            "application/json",
+                                            "text/plain",
+                                            "application/octet-stream",
+                                            "*/*"
+                                        )
+                                    )
+                                }
+                            )
+                        }
+
                         SettingsDestination.UPDATES_HELP -> {
                             UpdatesAndHelpSubmenu(
                                 settings = settings,
@@ -421,11 +484,23 @@ fun SettingsBottomSheet(
             }
         )
     }
+
+    pendingBackupImport?.let { backup ->
+        BackupImportPreviewDialog(
+            backup = backup,
+            strings = strings,
+            onDismiss = onDismissPendingBackupImport,
+            onConfirm = { mode, applySettings ->
+                onConfirmBackupImport(mode, applySettings)
+            }
+        )
+    }
 }
 
 @Composable
 private fun SettingsOverviewContent(
     homes: List<HomeProfile>,
+    allItems: List<CheckItem>,
     settings: AppSettingsState,
     updateStatus: AppUpdateStatus,
     availableLanguages: List<LanguageOption>,
@@ -434,6 +509,13 @@ private fun SettingsOverviewContent(
     onNavigate: (SettingsDestination) -> Unit
 ) {
     val totalWifis = homes.sumOf { it.wifiSsids.size }
+    val totalNfcTags = allItems.count { !it.nfcTagUid.isNullOrBlank() }
+    val backupSummary = strings.format(
+        "settings.cat_backup_summary",
+        "homes" to homes.size,
+        "items" to allItems.size,
+        "tags" to totalNfcTags
+    )
     val homePart = if (homes.size == 1) {
         strings["settings.summary_home_one"]
     } else {
@@ -522,6 +604,16 @@ private fun SettingsOverviewContent(
             title = strings["settings.cat_appearance"],
             subtitle = appearanceSummary,
             onClick = { onNavigate(SettingsDestination.APPEARANCE) }
+        )
+        HorizontalDivider(
+            modifier = Modifier.padding(start = 56.dp),
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+        )
+        SettingsCategoryRow(
+            icon = Icons.Rounded.Backup,
+            title = strings["settings.cat_backup"],
+            subtitle = backupSummary,
+            onClick = { onNavigate(SettingsDestination.BACKUP) }
         )
         HorizontalDivider(
             modifier = Modifier.padding(start = 56.dp),
@@ -1392,6 +1484,268 @@ private fun formatGraceLabel(minutes: Int, strings: AppStrings): String {
         0 -> strings["settings.grace_immediate"]
         60 -> strings["settings.grace_hour"]
         else -> strings.format("settings.grace_minutes", "minutes" to minutes)
+    }
+}
+
+@Composable
+private fun BackupAndExportSubmenu(
+    homes: List<HomeProfile>,
+    allItems: List<CheckItem>,
+    strings: AppStrings,
+    onShareBackup: () -> Unit,
+    onSaveBackupFile: () -> Unit,
+    onChooseImportFile: () -> Unit
+) {
+    val totalWifis = homes.sumOf { it.wifiSsids.size }
+    val totalNfcTags = allItems.count { !it.nfcTagUid.isNullOrBlank() }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        // Current data inventory (unboxed, clean typography)
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = strings["backup.inventory_title"],
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                text = strings.format(
+                    "backup.inventory_counts",
+                    "homes" to homes.size,
+                    "items" to allItems.size,
+                    "tags" to totalNfcTags,
+                    "wifis" to totalWifis
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+        // Export section (old device)
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                text = strings["backup.export_title"],
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = strings["backup.export_desc"],
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Button(
+                onClick = onShareBackup,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+            ) {
+                Icon(Icons.Rounded.Share, contentDescription = null)
+                Text("  ${strings["backup.share_btn"]}")
+            }
+
+            OutlinedButton(
+                onClick = onSaveBackupFile,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+            ) {
+                Icon(Icons.Rounded.SaveAlt, contentDescription = null)
+                Text("  ${strings["backup.save_file_btn"]}")
+            }
+        }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+        // Import section (new device)
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                text = strings["backup.import_title"],
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = strings["backup.import_desc"],
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            OutlinedButton(
+                onClick = onChooseImportFile,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+            ) {
+                Icon(Icons.Rounded.UploadFile, contentDescription = null)
+                Text("  ${strings["backup.import_btn"]}")
+            }
+        }
+    }
+}
+
+@Composable
+private fun BackupImportPreviewDialog(
+    backup: LeavingCheckBackup,
+    strings: AppStrings,
+    onDismiss: () -> Unit,
+    onConfirm: (mode: BackupImportMode, applySettingsOnMerge: Boolean) -> Unit
+) {
+    var selectedMode by remember(backup) { mutableStateOf(BackupImportMode.REPLACE) }
+    var applySettingsOnMerge by remember(backup) { mutableStateOf(false) }
+
+    val summary = backup.summary
+    val formattedDate = remember(summary.exportedAt) {
+        DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, Locale.getDefault())
+            .format(Date(summary.exportedAt))
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = strings["backup.preview_title"],
+                fontWeight = FontWeight.SemiBold
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = strings.format(
+                            "backup.preview_meta",
+                            "date" to formattedDate,
+                            "version" to summary.appVersion
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = strings.format(
+                            "backup.inventory_counts",
+                            "homes" to summary.homeCount,
+                            "items" to summary.itemCount,
+                            "tags" to summary.nfcTagCount,
+                            "wifis" to summary.wifiCount
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+                BackupModeOptionRow(
+                    title = strings["backup.mode_replace_title"],
+                    description = strings["backup.mode_replace_desc"],
+                    selected = selectedMode == BackupImportMode.REPLACE,
+                    onClick = { selectedMode = BackupImportMode.REPLACE }
+                )
+
+                BackupModeOptionRow(
+                    title = strings["backup.mode_merge_title"],
+                    description = strings["backup.mode_merge_desc"],
+                    selected = selectedMode == BackupImportMode.MERGE,
+                    onClick = { selectedMode = BackupImportMode.MERGE }
+                )
+
+                AnimatedVisibility(visible = selectedMode == BackupImportMode.MERGE) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { applySettingsOnMerge = !applySettingsOnMerge }
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Checkbox(
+                            checked = applySettingsOnMerge,
+                            onCheckedChange = { applySettingsOnMerge = it }
+                        )
+                        Text(
+                            text = strings["backup.merge_apply_settings"],
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(strings["dialog.cancel"])
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onConfirm(selectedMode, applySettingsOnMerge) }) {
+                Text(
+                    text = if (selectedMode == BackupImportMode.REPLACE) {
+                        strings["backup.confirm_replace_btn"]
+                    } else {
+                        strings["backup.confirm_merge_btn"]
+                    }
+                )
+            }
+        }
+    )
+}
+
+@Composable
+private fun BackupModeOptionRow(
+    title: String,
+    description: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(
+                if (selected) {
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                }
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        RadioButton(
+            selected = selected,
+            onClick = null,
+            modifier = Modifier.padding(top = 2.dp)
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }
 

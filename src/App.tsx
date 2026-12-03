@@ -143,12 +143,14 @@ export default function App() {
                 homes={state.homes}
                 activeHome={state.activeHome}
                 items={state.items}
+                allItems={state.allItems}
                 settings={state.settings}
                 simulatedCurrentSsid={state.simulatedCurrentSsid}
                 permissions={state.permissions}
                 onUpdatePermissions={state.setPermissions}
                 pendingNewNfcItem={state.pendingNewNfcItem}
                 pendingTagRewrite={state.pendingTagRewrite}
+                pendingBackupImport={state.pendingBackupImport}
                 nfcWriteState={state.nfcWriteState}
                 snackbarMessage={state.snackbarMessage}
                 isHighlighted={phoneHighlighted}
@@ -177,6 +179,11 @@ export default function App() {
                 onSelectThemeMode={state.setThemeMode}
                 i18n={state.i18n}
                 onSelectLanguage={state.setLanguageCode}
+                onShareBackup={state.shareBackup}
+                onSaveBackupFile={state.saveBackupFile}
+                onImportBackupFileText={state.selectBackupFileText}
+                onConfirmBackupImport={state.confirmBackupImport}
+                onDismissPendingBackupImport={state.dismissPendingBackupImport}
                 installedAppVersion={state.installedAppVersion}
                 updateState={state.updateState}
                 onToggleAutoUpdateCheck={state.toggleAutoUpdateCheck}

@@ -16,6 +16,7 @@ import com.leavingcheck.app.i18n.LocalizationManager
 import com.leavingcheck.app.nfc.LeavingCheckNfcPayload
 import com.leavingcheck.app.widget.LeavingCheckWidgetProvider
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -1080,6 +1081,303 @@ class LeavingCheckRepository(
             resetEvent = resetEvent,
             switchedHomeName = switchedHomeName
         )
+    }
+
+    suspend fun createBackupSnapshot(appVersion: String): LeavingCheckBackup {
+        val current = dataFlow.first()
+        val cleanHomes = current.homes.map { home ->
+            home.copy(
+                shareKey = if (isLegacySharedHomeKey(home.shareKey)) {
+                    generateHomeShareKey()
+                } else {
+                    home.shareKey
+                },
+                wasAwayFromWifi = false,
+                leftWifiTimestamp = null,
+                lastAutoResetTimestamp = null
+            )
+        }
+        val settingsSnapshot = BackupSettingsSnapshot(
+            activeHomeId = current.settings.activeHomeId,
+            homeWifiResetEnabled = current.settings.homeWifiResetEnabled,
+            minAwayMinutesForReset = current.settings.minAwayMinutesForReset,
+            dailyTimeResetEnabled = current.settings.dailyTimeResetEnabled,
+            dailyResetTime = current.settings.dailyResetTime,
+            themeMode = current.settings.themeMode.name,
+            languageCode = current.settings.languageCode,
+            autoUpdateCheckEnabled = current.settings.autoUpdateCheckEnabled
+        )
+        return LeavingCheckBackup(
+            format = BACKUP_FORMAT_ID,
+            schemaVersion = BACKUP_SCHEMA_VERSION,
+            exportedAt = System.currentTimeMillis(),
+            appVersion = appVersion,
+            homes = cleanHomes,
+            items = current.items,
+            settings = settingsSnapshot
+        )
+    }
+
+    suspend fun importBackup(
+        backup: LeavingCheckBackup,
+        mode: BackupImportMode,
+        applySettingsOnMerge: Boolean = false
+    ): BackupImportOutcome {
+        var outcome = BackupImportOutcome(
+            mode = mode,
+            totalHomes = backup.homes.size,
+            totalItems = backup.items.size,
+            addedHomes = 0,
+            addedItems = 0
+        )
+
+        context.leavingCheckDataStore.edit { prefs ->
+            when (mode) {
+                BackupImportMode.REPLACE -> {
+                    val cleanHomes = backup.homes.map { home ->
+                        home.copy(
+                            shareKey = if (isLegacySharedHomeKey(home.shareKey)) {
+                                generateHomeShareKey()
+                            } else {
+                                home.shareKey
+                            },
+                            wasAwayFromWifi = false,
+                            leftWifiTimestamp = null,
+                            lastAutoResetTimestamp = null
+                        )
+                    }
+                    val validHomeIds = cleanHomes.map { it.id }.toSet()
+                    val fallbackHomeId = cleanHomes.first().id
+                    val cleanItems = deduplicateNfcUids(
+                        backup.items.map { item ->
+                            if (item.homeId in validHomeIds) item else item.copy(homeId = fallbackHomeId)
+                        }
+                    )
+                    val resolvedActiveHomeId = backup.settings.activeHomeId
+                        .takeIf { it in validHomeIds }
+                        ?: fallbackHomeId
+
+                    prefs[Keys.HOMES_JSON] = json.encodeToString(cleanHomes)
+                    prefs[Keys.ITEMS_JSON] = json.encodeToString(cleanItems)
+                    prefs[Keys.ACTIVE_HOME_ID] = resolvedActiveHomeId
+                    prefs[Keys.INITIALIZED] = true
+                    prefs[Keys.HAS_COMPLETED_ONBOARDING] = true
+                    applyPortableSettings(prefs, backup.settings)
+                    prefs.remove(Keys.LAST_DAILY_RESET_DATE)
+                    prefs.remove(Keys.LAST_AUTO_RESET_TS)
+                    prefs.remove(Keys.DISMISSED_UPDATE_VERSION)
+
+                    outcome = BackupImportOutcome(
+                        mode = mode,
+                        totalHomes = cleanHomes.size,
+                        totalItems = cleanItems.size,
+                        addedHomes = cleanHomes.size,
+                        addedItems = cleanItems.size
+                    )
+                }
+
+                BackupImportMode.MERGE -> {
+                    val existingHomes = decodeHomes(prefs).toMutableList()
+                    val existingItems = decodeItems(prefs, existingHomes).toMutableList()
+                    val importedHomeIdToLocal = mutableMapOf<String, String>()
+                    var addedHomesCount = 0
+                    var addedItemsCount = 0
+
+                    for (importedHome in backup.homes) {
+                        val importedKey = importedHome.shareKey.takeIf { !isLegacySharedHomeKey(it) }
+                        val matchIndex = existingHomes.indexOfFirst { local ->
+                            (importedKey != null && local.shareKey.equals(importedKey, ignoreCase = true)) ||
+                                importedHome.wifiSsids.any { ssid -> local.matchesWifiSsid(ssid) } ||
+                                local.id == importedHome.id
+                        }
+
+                        if (matchIndex >= 0) {
+                            val localHome = existingHomes[matchIndex]
+                            val otherHomesWifis = existingHomes
+                                .filterIndexed { idx, _ -> idx != matchIndex }
+                                .flatMap { it.wifiSsids }
+                                .map { it.trim().lowercase(Locale.ROOT) }
+                                .toSet()
+
+                            val mergedWifis = localHome.wifiSsids.toMutableList()
+                            for (ssid in importedHome.wifiSsids) {
+                                val clean = sanitizeSsid(ssid) ?: continue
+                                val lower = clean.lowercase(Locale.ROOT)
+                                if (lower !in otherHomesWifis &&
+                                    mergedWifis.none { it.equals(clean, ignoreCase = true) }
+                                ) {
+                                    mergedWifis.add(clean)
+                                }
+                            }
+                            val mergedPrevNames = (localHome.previousNames + importedHome.previousNames)
+                                .map { it.trim() }
+                                .filter { it.isNotEmpty() && it != localHome.name }
+                                .distinct()
+                                .take(6)
+
+                            existingHomes[matchIndex] = localHome.copy(
+                                wifiSsids = mergedWifis,
+                                previousNames = mergedPrevNames
+                            )
+                            importedHomeIdToLocal[importedHome.id] = localHome.id
+                        } else {
+                            val takenWifis = existingHomes
+                                .flatMap { it.wifiSsids }
+                                .map { it.trim().lowercase(Locale.ROOT) }
+                                .toSet()
+                            val safeWifis = importedHome.wifiSsids
+                                .mapNotNull { sanitizeSsid(it) }
+                                .filter { it.lowercase(Locale.ROOT) !in takenWifis }
+
+                            val safeName = disambiguateHomeName(
+                                baseName = importedHome.name,
+                                wifiSsid = safeWifis.firstOrNull(),
+                                existingHomes = existingHomes
+                            )
+                            val safeId = if (existingHomes.any { it.id == importedHome.id }) {
+                                java.util.UUID.randomUUID().toString()
+                            } else {
+                                importedHome.id
+                            }
+                            val created = importedHome.copy(
+                                id = safeId,
+                                shareKey = importedKey ?: generateHomeShareKey(),
+                                name = safeName,
+                                wifiSsids = safeWifis,
+                                wasAwayFromWifi = false,
+                                leftWifiTimestamp = null,
+                                lastAutoResetTimestamp = null
+                            )
+                            existingHomes.add(created)
+                            importedHomeIdToLocal[importedHome.id] = created.id
+                            addedHomesCount++
+                        }
+                    }
+
+                    val fallbackHomeId = existingHomes.first().id
+                    for (importedItem in backup.items) {
+                        val targetHomeId = importedHomeIdToLocal[importedItem.homeId] ?: fallbackHomeId
+                        val importedUid = importedItem.nfcTagUid?.trim()?.uppercase(Locale.ROOT)
+                            ?.takeIf { it.isNotEmpty() }
+
+                        val matchIndex = existingItems.indexOfFirst { local ->
+                            local.homeId == targetHomeId && (
+                                local.id == importedItem.id ||
+                                    (importedUid != null && local.nfcTagUid.equals(importedUid, ignoreCase = true)) ||
+                                    local.title.equals(importedItem.title, ignoreCase = true)
+                                )
+                        }
+
+                        if (matchIndex >= 0) {
+                            val localItem = existingItems[matchIndex]
+                            val resolvedUid = localItem.nfcTagUid ?: importedUid
+                            if (localItem.nfcTagUid == null && importedUid != null) {
+                                // Ensure no other item holds this NFC UID
+                                for (i in existingItems.indices) {
+                                    if (i != matchIndex && existingItems[i].nfcTagUid.equals(importedUid, ignoreCase = true)) {
+                                        existingItems[i] = existingItems[i].copy(
+                                            nfcTagUid = null,
+                                            needsTagRewrite = false,
+                                            tagWifiOmittedForSpace = false
+                                        )
+                                    }
+                                }
+                            }
+                            val mergedPrevTitles = (localItem.previousTitles + importedItem.previousTitles)
+                                .map { it.trim() }
+                                .filter { it.isNotEmpty() && it != localItem.title }
+                                .distinct()
+                                .take(6)
+                            val newestTimestamp = listOfNotNull(
+                                localItem.lastCheckedTimestamp,
+                                importedItem.lastCheckedTimestamp
+                            ).maxOrNull()
+
+                            existingItems[matchIndex] = localItem.copy(
+                                nfcTagUid = resolvedUid,
+                                previousTitles = mergedPrevTitles,
+                                lastCheckedTimestamp = newestTimestamp
+                            )
+                        } else {
+                            if (importedUid != null) {
+                                for (i in existingItems.indices) {
+                                    if (existingItems[i].nfcTagUid.equals(importedUid, ignoreCase = true)) {
+                                        existingItems[i] = existingItems[i].copy(
+                                            nfcTagUid = null,
+                                            needsTagRewrite = false,
+                                            tagWifiOmittedForSpace = false
+                                        )
+                                    }
+                                }
+                            }
+                            val safeItemId = if (existingItems.any { it.id == importedItem.id }) {
+                                java.util.UUID.randomUUID().toString()
+                            } else {
+                                importedItem.id
+                            }
+                            existingItems.add(
+                                importedItem.copy(
+                                    id = safeItemId,
+                                    homeId = targetHomeId,
+                                    nfcTagUid = importedUid
+                                )
+                            )
+                            addedItemsCount++
+                        }
+                    }
+
+                    prefs[Keys.HOMES_JSON] = json.encodeToString(existingHomes)
+                    prefs[Keys.ITEMS_JSON] = json.encodeToString(existingItems)
+                    prefs[Keys.INITIALIZED] = true
+                    if (applySettingsOnMerge) {
+                        applyPortableSettings(prefs, backup.settings)
+                    }
+
+                    outcome = BackupImportOutcome(
+                        mode = mode,
+                        totalHomes = existingHomes.size,
+                        totalItems = existingItems.size,
+                        addedHomes = addedHomesCount,
+                        addedItems = addedItemsCount
+                    )
+                }
+            }
+        }
+
+        LeavingCheckWidgetProvider.requestUpdate(context)
+        return outcome
+    }
+
+    private fun applyPortableSettings(
+        prefs: MutablePreferences,
+        snapshot: BackupSettingsSnapshot
+    ) {
+        prefs[Keys.HOME_WIFI_RESET_ENABLED] = snapshot.homeWifiResetEnabled
+        prefs[Keys.MIN_AWAY_MINUTES_FOR_RESET] = snapshot.minAwayMinutesForReset.coerceAtLeast(0)
+        prefs[Keys.DAILY_TIME_RESET_ENABLED] = snapshot.dailyTimeResetEnabled
+        if (isValidTimeFormat(snapshot.dailyResetTime)) {
+            prefs[Keys.DAILY_RESET_TIME] = snapshot.dailyResetTime
+        }
+        prefs[Keys.THEME_MODE] = BackupCodec.parseThemeMode(snapshot.themeMode).name
+        prefs[Keys.LANGUAGE_CODE] = snapshot.languageCode.trim().lowercase(Locale.ROOT)
+            .ifBlank { LANGUAGE_SYSTEM }
+        prefs[Keys.AUTO_UPDATE_CHECK_ENABLED] = snapshot.autoUpdateCheckEnabled
+    }
+
+    private fun deduplicateNfcUids(items: List<CheckItem>): List<CheckItem> {
+        val seenUids = mutableSetOf<String>()
+        return items.map { item ->
+            val uid = item.nfcTagUid?.trim()?.uppercase(Locale.ROOT)?.takeIf { it.isNotEmpty() }
+            if (uid != null && !seenUids.add(uid)) {
+                item.copy(
+                    nfcTagUid = null,
+                    needsTagRewrite = false,
+                    tagWifiOmittedForSpace = false
+                )
+            } else {
+                item.copy(nfcTagUid = uid)
+            }
+        }
     }
 
     private suspend fun updateItems(transform: (List<CheckItem>) -> List<CheckItem>) {

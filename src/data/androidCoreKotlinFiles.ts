@@ -3,6 +3,8 @@ import { AndroidProjectFile } from '../types/leavingCheck';
 import homeProfileKt from '../../app/src/main/java/com/leavingcheck/app/data/HomeProfile.kt?raw';
 import checkItemKt from '../../app/src/main/java/com/leavingcheck/app/data/CheckItem.kt?raw';
 import appSettingsStateKt from '../../app/src/main/java/com/leavingcheck/app/data/AppSettingsState.kt?raw';
+import leavingCheckBackupKt from '../../app/src/main/java/com/leavingcheck/app/data/LeavingCheckBackup.kt?raw';
+import backupFileManagerKt from '../../app/src/main/java/com/leavingcheck/app/data/BackupFileManager.kt?raw';
 import leavingCheckRepositoryKt from '../../app/src/main/java/com/leavingcheck/app/data/LeavingCheckRepository.kt?raw';
 import leavingCheckWidgetProviderKt from '../../app/src/main/java/com/leavingcheck/app/widget/LeavingCheckWidgetProvider.kt?raw';
 import nfcTagParserKt from '../../app/src/main/java/com/leavingcheck/app/nfc/NfcTagParser.kt?raw';
@@ -37,10 +39,24 @@ export const ANDROID_CORE_KOTLIN_FILES: AndroidProjectFile[] = [
     content: appSettingsStateKt,
   },
   {
+    path: 'app/src/main/java/com/leavingcheck/app/data/LeavingCheckBackup.kt',
+    category: 'Daten & Persistenz',
+    language: 'kotlin',
+    summary: 'Versioniertes JSON-Backup-Schema (v1), Codec & Validierung für Gerätewechsel (Ersetzen & Zusammenführen)',
+    content: leavingCheckBackupKt,
+  },
+  {
+    path: 'app/src/main/java/com/leavingcheck/app/data/BackupFileManager.kt',
+    category: 'Daten & Persistenz',
+    language: 'kotlin',
+    summary: 'SAF-Export/Import (CreateDocument/OpenDocument) und FileProvider-Teilen-Menü inkl. 5-MB-Limit & Cache-Cleanup',
+    content: backupFileManagerKt,
+  },
+  {
     path: 'app/src/main/java/com/leavingcheck/app/data/LeavingCheckRepository.kt',
     category: 'Daten & Persistenz',
     language: 'kotlin',
-    summary: 'DataStore-Persistenz für mehrere Zuhause, getrennte WLAN-Karenzzeit-Resets, Offline-v2-NFC & Widget-Sync',
+    summary: 'DataStore-Persistenz für mehrere Zuhause, Backup-Import/Export, getrennte WLAN-Karenzzeit-Resets, Offline-v3-NFC & Widget-Sync',
     content: leavingCheckRepositoryKt,
   },
   {
