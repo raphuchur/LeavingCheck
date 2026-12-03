@@ -1024,7 +1024,7 @@ export function useLeavingCheckState() {
               i18nRef.current.t('snackbar.nfc_tag_updated_wifi', {
                 title: finalTitle,
                 home: targetHome.name,
-                ssid: built.wifiSsidIncluded,
+                wifi: built.wifiSsidIncluded,
               })
             );
           } else if (built.wifiOmittedDueToSpace) {
@@ -1063,7 +1063,7 @@ export function useLeavingCheckState() {
               i18nRef.current.t('snackbar.nfc_written_wifi', {
                 title: finalTitle,
                 home: targetHome.name,
-                ssid: built.wifiSsidIncluded,
+                wifi: built.wifiSsidIncluded,
               })
             );
           } else if (built.wifiOmittedDueToSpace) {
@@ -1122,8 +1122,7 @@ export function useLeavingCheckState() {
           targetHome = currentHomes.find(
             (h) => h.shareKey.toLowerCase() === payload.homeShareKey.toLowerCase()
           );
-        }
-        if (!targetHome && existingItemByUid) {
+        } else if (existingItemByUid) {
           targetHome = currentHomes.find((h) => h.id === existingItemByUid.homeId);
         }
         if (!targetHome && payloadWifi) {
@@ -1379,7 +1378,7 @@ export function useLeavingCheckState() {
                   ? i18nRef.current.t('snackbar.nfc_shared_created_home_wifi', {
                       home: targetHome.name,
                       title: created.title,
-                      ssid: wifiAddedToHome,
+                      wifi: wifiAddedToHome,
                     })
                   : i18nRef.current.t('snackbar.nfc_shared_created_home', {
                       home: targetHome.name,

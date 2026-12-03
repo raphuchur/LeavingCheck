@@ -706,7 +706,7 @@ export function MobilePreviewPhone({
                       bytes: nfcWriteState.byteCount,
                       wifiSuffix: nfcWriteState.wifiSsidIncluded
                         ? i18n.t('nfc.success_wifi_included', {
-                            ssid: nfcWriteState.wifiSsidIncluded,
+                            wifi: nfcWriteState.wifiSsidIncluded,
                           })
                         : nfcWriteState.wifiOmittedDueToSpace
                           ? i18n.t('nfc.success_wifi_omitted')

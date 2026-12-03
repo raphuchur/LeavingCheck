@@ -595,7 +595,10 @@ class LeavingCheckRepository(
                     val byKey = currentHomes.firstOrNull {
                         it.shareKey.equals(payloadHomeKey, ignoreCase = true)
                     }
-                    val byLocalItem = (existingById ?: existingByUid)?.let { matched ->
+                    // Only match by local item ID prefix (NOT raw UID!), so a foreign tag that
+                    // was previously mis-scanned as UID-only in our own home still creates its
+                    // own new home instead of colliding with our apartment!
+                    val byLocalItemId = existingById?.let { matched ->
                         currentHomes.firstOrNull { it.id == matched.homeId }
                     }
                     val byWifi = payloadWifiSsid?.let { ssid ->
@@ -603,7 +606,7 @@ class LeavingCheckRepository(
                     }
                     when {
                         byKey != null -> byKey
-                        byLocalItem != null -> byLocalItem
+                        byLocalItemId != null -> byLocalItemId
                         byWifi != null -> {
                             val synced = byWifi.copy(shareKey = payloadHomeKey!!)
                             updatedHomes = currentHomes.map { if (it.id == byWifi.id) synced else it }
@@ -857,13 +860,21 @@ class LeavingCheckRepository(
                     importedWifiSsid = importedWifiSsid
                 )
                 val cleaned = if (normalizedUid != null) {
-                    currentItems.map { item ->
+                    currentItems.mapNotNull { item ->
                         if (item.nfcTagUid.equals(normalizedUid, ignoreCase = true)) {
-                            item.copy(
-                                nfcTagUid = null,
-                                needsTagRewrite = false,
-                                tagWifiOmittedForSpace = false
-                            )
+                            // If this UID was previously auto-created as a blank "NFC-Check #..."
+                            // in another home, drop the stray placeholder instead of leaving a ghost item
+                            val isAutoPlaceholder =
+                                item.title.startsWith("NFC-Check #") || item.title.startsWith("NFC Check #")
+                            if (isAutoPlaceholder && item.homeId != finalHome.id) {
+                                null
+                            } else {
+                                item.copy(
+                                    nfcTagUid = null,
+                                    needsTagRewrite = false,
+                                    tagWifiOmittedForSpace = false
+                                )
+                            }
                         } else {
                             item
                         }

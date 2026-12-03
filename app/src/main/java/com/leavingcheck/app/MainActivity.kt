@@ -13,6 +13,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import com.leavingcheck.app.i18n.LocalAppStrings
 import com.leavingcheck.app.nfc.HapticFeedbackHelper
 import com.leavingcheck.app.nfc.NfcTagParser
@@ -20,6 +21,7 @@ import com.leavingcheck.app.ui.screens.MainScreen
 import com.leavingcheck.app.ui.theme.LeavingCheckTheme
 import com.leavingcheck.app.viewmodel.LeavingCheckViewModel
 import com.leavingcheck.app.wifi.HomeWifiMonitor
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
@@ -92,6 +94,19 @@ class MainActivity : ComponentActivity() {
                 packageName = packageName
             ) {
                 HapticFeedbackHelper.vibrateNfcConfirmation(this)
+            }
+            return
+        }
+
+        if (parsed.payload == null && detectedTag != null) {
+            lifecycleScope.launch {
+                val hardwarePayload = NfcTagParser.readPayloadFromTag(detectedTag)
+                viewModel.onNfcTagScanned(
+                    tagUidHex = parsed.uidHex,
+                    payload = hardwarePayload
+                ) {
+                    HapticFeedbackHelper.vibrateNfcConfirmation(this@MainActivity)
+                }
             }
             return
         }
