@@ -465,7 +465,8 @@ class LeavingCheckRepository(
                     item.copy(
                         nfcTagUid = null,
                         needsTagRewrite = false,
-                        tagWifiOmittedForSpace = false
+                        tagWifiOmittedForSpace = false,
+                        tagDetails = null
                     )
                 } else {
                     item
@@ -477,7 +478,8 @@ class LeavingCheckRepository(
     suspend fun linkNfcTagToItem(
         itemId: String,
         rawUid: String?,
-        wifiOmittedForSpace: Boolean = false
+        wifiOmittedForSpace: Boolean = false,
+        tagDetails: NfcTagDetails? = null
     ) {
         val normalizedUid = rawUid?.trim()?.uppercase()?.takeIf { it.isNotEmpty() }
         updateItems { list ->
@@ -486,13 +488,15 @@ class LeavingCheckRepository(
                     item.id == itemId -> item.copy(
                         nfcTagUid = normalizedUid ?: item.nfcTagUid,
                         needsTagRewrite = false,
-                        tagWifiOmittedForSpace = wifiOmittedForSpace
+                        tagWifiOmittedForSpace = wifiOmittedForSpace,
+                        tagDetails = tagDetails ?: item.tagDetails
                     )
                     normalizedUid != null && item.nfcTagUid.equals(normalizedUid, ignoreCase = true) ->
                         item.copy(
                             nfcTagUid = null,
                             needsTagRewrite = false,
-                            tagWifiOmittedForSpace = false
+                            tagWifiOmittedForSpace = false,
+                            tagDetails = null
                         )
                     else -> item
                 }
@@ -514,7 +518,8 @@ class LeavingCheckRepository(
 
     suspend fun handleNfcTagScanned(
         rawUid: String?,
-        payload: LeavingCheckNfcPayload? = null
+        payload: LeavingCheckNfcPayload? = null,
+        tagDetails: NfcTagDetails? = null
     ): NfcScanResult? {
         val normalizedUid = rawUid?.trim()?.uppercase()?.takeIf { it.isNotEmpty() }
         val itemIdOrPrefix = payload?.itemIdOrPrefix?.trim()?.takeIf { it.isNotEmpty() }
@@ -805,7 +810,8 @@ class LeavingCheckRepository(
                     isChecked = true,
                     lastCheckedTimestamp = now,
                     nfcTagUid = normalizedUid ?: existingItem.nfcTagUid,
-                    needsTagRewrite = finalNeedsRewrite
+                    needsTagRewrite = finalNeedsRewrite,
+                    tagDetails = tagDetails ?: existingItem.tagDetails
                 )
                 result = NfcScanResult.CheckedExisting(
                     item = updated,
@@ -826,7 +832,8 @@ class LeavingCheckRepository(
                             item.copy(
                                 nfcTagUid = null,
                                 needsTagRewrite = false,
-                                tagWifiOmittedForSpace = false
+                                tagWifiOmittedForSpace = false,
+                                tagDetails = null
                             )
                         else -> item
                     }
@@ -850,6 +857,7 @@ class LeavingCheckRepository(
                     homeId = finalHome.id,
                     title = payloadItemTitle,
                     nfcTagUid = normalizedUid,
+                    tagDetails = tagDetails,
                     isChecked = true,
                     lastCheckedTimestamp = now
                 )
@@ -873,7 +881,8 @@ class LeavingCheckRepository(
                                 item.copy(
                                     nfcTagUid = null,
                                     needsTagRewrite = false,
-                                    tagWifiOmittedForSpace = false
+                                    tagWifiOmittedForSpace = false,
+                                    tagDetails = null
                                 )
                             }
                         } else {
@@ -895,6 +904,7 @@ class LeavingCheckRepository(
                     homeId = resolvedHome.id,
                     title = "$prefix$nextIndex",
                     nfcTagUid = normalizedUid,
+                    tagDetails = tagDetails,
                     isChecked = true,
                     lastCheckedTimestamp = now
                 )
@@ -1295,6 +1305,7 @@ class LeavingCheckRepository(
 
                             existingItems[matchIndex] = localItem.copy(
                                 nfcTagUid = resolvedUid,
+                                tagDetails = localItem.tagDetails ?: importedItem.tagDetails,
                                 previousTitles = mergedPrevTitles,
                                 lastCheckedTimestamp = newestTimestamp
                             )
@@ -1305,7 +1316,8 @@ class LeavingCheckRepository(
                                         existingItems[i] = existingItems[i].copy(
                                             nfcTagUid = null,
                                             needsTagRewrite = false,
-                                            tagWifiOmittedForSpace = false
+                                            tagWifiOmittedForSpace = false,
+                                            tagDetails = null
                                         )
                                     }
                                 }
@@ -1372,7 +1384,8 @@ class LeavingCheckRepository(
                 item.copy(
                     nfcTagUid = null,
                     needsTagRewrite = false,
-                    tagWifiOmittedForSpace = false
+                    tagWifiOmittedForSpace = false,
+                    tagDetails = null
                 )
             } else {
                 item.copy(nfcTagUid = uid)

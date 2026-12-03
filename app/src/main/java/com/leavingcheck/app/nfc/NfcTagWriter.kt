@@ -7,6 +7,7 @@ import android.nfc.Tag
 import android.nfc.TagLostException
 import android.nfc.tech.Ndef
 import android.nfc.tech.NdefFormatable
+import com.leavingcheck.app.data.NfcTagDetails
 import com.leavingcheck.app.i18n.AppStrings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -17,7 +18,8 @@ sealed interface NfcWriteResult {
         val tagUidHex: String?,
         val byteCount: Int,
         val wifiSsidIncluded: String? = null,
-        val wifiOmittedDueToSpace: Boolean = false
+        val wifiOmittedDueToSpace: Boolean = false,
+        val tagDetails: NfcTagDetails? = null
     ) : NfcWriteResult
 
     data class Error(val message: String) : NfcWriteResult
@@ -60,11 +62,19 @@ object NfcTagWriter {
         try {
             val ndef = Ndef.get(tag)
             if (ndef != null) {
+                var builtMessage: BuiltNdefPayload? = null
+                var messageSize = 0
+                var maxSize = 0
+                var canLock = false
+                var ndefTypeRaw: String? = null
                 ndef.connect()
                 try {
                     if (!ndef.isWritable) {
                         return@withContext NfcWriteResult.Error(strings["nfc.err_read_only"])
                     }
+                    maxSize = ndef.maxSize
+                    canLock = runCatching { ndef.canMakeReadOnly() }.getOrDefault(false)
+                    ndefTypeRaw = runCatching { ndef.type }.getOrNull()
                     val built = buildFittingMessage(
                         itemId = itemId,
                         itemTitle = itemTitle,
@@ -72,32 +82,49 @@ object NfcTagWriter {
                         homeName = homeName,
                         homeWifiSsid = homeWifiSsid,
                         packageName = packageName,
-                        maxBytes = ndef.maxSize
+                        maxBytes = maxSize
                     )
-                    val messageSize = built.message.toByteArray().size
-                    if (ndef.maxSize < messageSize) {
+                    messageSize = built.message.toByteArray().size
+                    if (maxSize < messageSize) {
                         return@withContext NfcWriteResult.Error(
                             strings.format(
                                 "nfc.err_too_small",
                                 "bytes" to messageSize,
-                                "maxBytes" to ndef.maxSize
+                                "maxBytes" to maxSize
                             )
                         )
                     }
                     ndef.writeNdefMessage(built.message)
-                    return@withContext NfcWriteResult.Success(
-                        tagUidHex = tagUidHex,
-                        byteCount = messageSize,
-                        wifiSsidIncluded = built.wifiSsidIncluded,
-                        wifiOmittedDueToSpace = built.wifiOmittedDueToSpace
-                    )
+                    builtMessage = built
                 } finally {
                     runCatching { ndef.close() }
                 }
+
+                val written = builtMessage!!
+                val details = runCatching {
+                    NfcTagInspector.buildFromWrittenTag(
+                        tag = tag,
+                        writtenMessage = written.message,
+                        maxBytes = maxSize,
+                        isWritable = true,
+                        canMakeReadOnly = canLock,
+                        ndefTypeRaw = ndefTypeRaw
+                    )
+                }.getOrNull()
+
+                return@withContext NfcWriteResult.Success(
+                    tagUidHex = tagUidHex,
+                    byteCount = messageSize,
+                    wifiSsidIncluded = written.wifiSsidIncluded,
+                    wifiOmittedDueToSpace = written.wifiOmittedDueToSpace,
+                    tagDetails = details
+                )
             }
 
             val formatable = NdefFormatable.get(tag)
             if (formatable != null) {
+                var builtMessage: BuiltNdefPayload? = null
+                var messageSize = 0
                 formatable.connect()
                 try {
                     val built = buildFittingMessage(
@@ -110,15 +137,31 @@ object NfcTagWriter {
                         maxBytes = DEFAULT_NTAG213_MAX_BYTES
                     )
                     formatable.format(built.message)
-                    return@withContext NfcWriteResult.Success(
-                        tagUidHex = tagUidHex,
-                        byteCount = built.message.toByteArray().size,
-                        wifiSsidIncluded = built.wifiSsidIncluded,
-                        wifiOmittedDueToSpace = built.wifiOmittedDueToSpace
-                    )
+                    builtMessage = built
+                    messageSize = built.message.toByteArray().size
                 } finally {
                     runCatching { formatable.close() }
                 }
+
+                val written = builtMessage!!
+                val details = runCatching {
+                    NfcTagInspector.buildFromWrittenTag(
+                        tag = tag,
+                        writtenMessage = written.message,
+                        maxBytes = DEFAULT_NTAG213_MAX_BYTES,
+                        isWritable = true,
+                        canMakeReadOnly = true,
+                        ndefTypeRaw = Ndef.NFC_FORUM_TYPE_2
+                    )
+                }.getOrNull()
+
+                return@withContext NfcWriteResult.Success(
+                    tagUidHex = tagUidHex,
+                    byteCount = messageSize,
+                    wifiSsidIncluded = written.wifiSsidIncluded,
+                    wifiOmittedDueToSpace = written.wifiOmittedDueToSpace,
+                    tagDetails = details
+                )
             }
 
             NfcWriteResult.Error(strings["nfc.err_unsupported"])

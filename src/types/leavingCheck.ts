@@ -11,6 +11,52 @@ export interface HomeProfile {
   lastAutoResetTimestamp: number | null;
 }
 
+export interface NfcRecordInfo {
+  index: number;
+  tnfLabel: string;
+  typeLabel: string;
+  byteSize: number;
+  decodedValue: string;
+  rawHexPreview: string;
+  rawUtf8Preview: string;
+}
+
+export interface NfcTagDetails {
+  uidHex: string | null;
+  uidByteLength: number;
+  manufacturer: string | null;
+  chipModel: string | null;
+  nfcForumType: string | null;
+  usedBytes: number;
+  maxBytes: number;
+  isWritable: boolean;
+  canMakeReadOnly: boolean;
+  isNdefFormatted: boolean;
+  technologies: string[];
+  atqaHex: string | null;
+  sakHex: string | null;
+  maxTransceiveLength: number | null;
+  ndefRecordCount: number;
+  records: NfcRecordInfo[];
+  leavingCheckFormatVersion: number | null;
+  leavingCheckItemIdPrefix: string | null;
+  leavingCheckHomeKey: string | null;
+  leavingCheckHomeName: string | null;
+  leavingCheckItemTitle: string | null;
+  leavingCheckWifiSsid: string | null;
+  aarPackageName: string | null;
+  inspectedAtEpochMillis: number;
+}
+
+export interface NfcInspectState {
+  isActive: boolean;
+  isReading: boolean;
+  lastResult: NfcTagDetails | null;
+  matchedItemTitle: string | null;
+  matchedHomeName: string | null;
+  errorMessage: string | null;
+}
+
 export interface CheckItem {
   id: string;
   homeId: string;
@@ -24,6 +70,7 @@ export interface CheckItem {
   writtenItemTitle?: string | null;
   writtenWifiSsid?: string | null;
   tagWifiOmittedForSpace?: boolean;
+  tagDetails?: NfcTagDetails | null;
   isChecked: boolean;
   lastCheckedTimestamp: number | null;
 }

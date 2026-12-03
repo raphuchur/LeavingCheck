@@ -152,6 +152,7 @@ export default function App() {
                 pendingTagRewrite={state.pendingTagRewrite}
                 pendingBackupImport={state.pendingBackupImport}
                 nfcWriteState={state.nfcWriteState}
+                nfcInspectState={state.nfcInspectState}
                 snackbarMessage={state.snackbarMessage}
                 isHighlighted={phoneHighlighted}
                 onSelectHome={state.selectHome}
@@ -168,6 +169,9 @@ export default function App() {
                 onStartNfcWrite={state.startNfcWrite}
                 onCreateItemAndStartNfcWrite={state.createItemAndStartNfcWrite}
                 onCancelNfcWrite={state.cancelNfcWrite}
+                onToggleNfcInspectMode={state.toggleNfcInspectMode}
+                onStopNfcInspectMode={state.stopNfcInspectMode}
+                onClearNfcInspectResult={state.clearNfcInspectResult}
                 onManualReset={state.manualResetAll}
                 onConfirmNewNfcName={state.confirmNewNfcItemName}
                 onDismissNewNfcDialog={state.dismissNewNfcItemDialog}
@@ -210,11 +214,13 @@ export default function App() {
                 simulatedCurrentSsid={state.simulatedCurrentSsid}
                 permissions={state.permissions}
                 nfcWriteState={state.nfcWriteState}
+                nfcInspectState={state.nfcInspectState}
                 activityLog={state.activityLog}
                 webNfcSupported={state.webNfcSupported}
                 webNfcActive={state.webNfcActive}
                 onWidgetClick={handleWidgetClick}
                 onSimulateNfcScan={state.handleNfcScan}
+                onInspectTagDetails={state.inspectTagDetails}
                 onStartWebNfc={state.startWebNfcListener}
                 onSwitchNetwork={state.switchSimulatedNetwork}
                 onTriggerWorkManager={state.triggerWorkManagerCheck}

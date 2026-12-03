@@ -16,6 +16,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.leavingcheck.app.i18n.LocalAppStrings
 import com.leavingcheck.app.nfc.HapticFeedbackHelper
+import com.leavingcheck.app.nfc.NfcTagInspector
 import com.leavingcheck.app.nfc.NfcTagParser
 import com.leavingcheck.app.ui.screens.MainScreen
 import com.leavingcheck.app.ui.theme.LeavingCheckTheme
@@ -103,12 +104,26 @@ class MainActivity : ComponentActivity() {
             return
         }
 
-        if (parsed.payload == null && detectedTag != null) {
+        if (state.isNfcInspectModeActive && detectedTag != null) {
+            viewModel.onNfcTagDetectedForInspect(
+                tag = detectedTag,
+                cachedMessageHint = parsed.rawNdefMessage
+            ) {
+                HapticFeedbackHelper.vibrateNfcConfirmation(this)
+            }
+            return
+        }
+
+        if (detectedTag != null) {
             lifecycleScope.launch {
-                val hardwarePayload = NfcTagParser.readPayloadFromTag(detectedTag)
+                val resolvedPayload = parsed.payload ?: NfcTagParser.readPayloadFromTag(detectedTag)
+                val inspectedDetails = runCatching {
+                    NfcTagInspector.inspectTag(detectedTag, parsed.rawNdefMessage)
+                }.getOrNull()
                 viewModel.onNfcTagScanned(
                     tagUidHex = parsed.uidHex,
-                    payload = hardwarePayload
+                    payload = resolvedPayload,
+                    tagDetails = inspectedDetails
                 ) {
                     HapticFeedbackHelper.vibrateNfcConfirmation(this@MainActivity)
                 }

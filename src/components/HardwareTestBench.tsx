@@ -11,6 +11,7 @@ import {
   Radio,
   RefreshCw,
   RotateCcw,
+  Search,
   ShieldCheck,
   Smartphone,
   Users,
@@ -22,11 +23,14 @@ import {
   AppSettingsState,
   CheckItem,
   HomeProfile,
+  NfcInspectState,
+  NfcTagDetails,
   NfcWriteState,
   SharedNfcTagPayload,
   WifiPermissionState,
 } from '../types/leavingCheck';
 import { AppTranslator } from '../utils/i18n';
+import { buildSimulatedForeignInspectTag } from '../utils/nfcInspector';
 import { generateRandomNfcUid } from '../utils/timeFormat';
 import { HomescreenWidgetPreview } from './HomescreenWidgetPreview';
 
@@ -40,6 +44,7 @@ interface HardwareTestBenchProps {
   simulatedCurrentSsid: string | null;
   permissions: WifiPermissionState;
   nfcWriteState: NfcWriteState;
+  nfcInspectState: NfcInspectState;
   activityLog: ActivityLogEntry[];
   webNfcSupported: boolean;
   webNfcActive: boolean;
@@ -48,6 +53,7 @@ interface HardwareTestBenchProps {
     uid: string,
     options?: { fromClosedApp?: boolean; sharedPayload?: SharedNfcTagPayload }
   ) => void;
+  onInspectTagDetails: (details: NfcTagDetails) => void;
   onStartWebNfc: () => void;
   onSwitchNetwork: (ssid: string | null) => void;
   onTriggerWorkManager: () => void;
@@ -74,11 +80,13 @@ export function HardwareTestBench({
   simulatedCurrentSsid,
   permissions,
   nfcWriteState,
+  nfcInspectState,
   activityLog,
   webNfcSupported,
   webNfcActive,
   onWidgetClick,
   onSimulateNfcScan,
+  onInspectTagDetails,
   onStartWebNfc,
   onSwitchNetwork,
   onTriggerWorkManager,
@@ -194,6 +202,14 @@ export function HardwareTestBench({
             </div>
           )}
 
+          {nfcInspectState.isActive && (
+            <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-xs text-blue-900 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-100">
+              <strong>Live-Inspektor aktiv:</strong> Klicke unten einen beliebigen verknüpften
+              Sticker oder einen der Test-Tags an, um Chip-Modell, Hersteller, UID, Speicherbalken,
+              NDEF-Records &amp; Rohdaten im NFC-Tab anzuzeigen, ohne etwas abzuhaken.
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
@@ -254,6 +270,44 @@ export function HardwareTestBench({
               </button>
             </form>
           </div>
+
+            <div className="border-t border-slate-100 pt-3.5 dark:border-slate-800">
+              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                Fremde, leere &amp; schreibgeschützte Tags für den Live-Inspektor testen
+              </p>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => onInspectTagDetails(buildSimulatedForeignInspectTag('url_ntag215'))}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-800 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
+                >
+                  <Search className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>URL-Tag (NTAG215)</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    onInspectTagDetails(buildSimulatedForeignInspectTag('blank_ntag213'))
+                  }
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-800 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
+                >
+                  <Search className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Leerer Sticker (NTAG213)</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    onInspectTagDetails(buildSimulatedForeignInspectTag('readonly_st25tv'))
+                  }
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-800 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
+                >
+                  <Search className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Schreibgeschützt (ST25TV / Type 5)</span>
+                </button>
+              </div>
+            </div>
 
           <div className="border-t border-slate-100 pt-4 dark:border-slate-800">
             <p className="text-xs font-medium text-slate-500 dark:text-slate-400">

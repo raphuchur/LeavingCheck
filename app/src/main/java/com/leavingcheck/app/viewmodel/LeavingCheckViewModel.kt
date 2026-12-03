@@ -2,6 +2,7 @@ package com.leavingcheck.app.viewmodel
 
 import android.content.Intent
 import android.net.Uri
+import android.nfc.NdefMessage
 import android.nfc.Tag
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -19,12 +20,14 @@ import com.leavingcheck.app.data.HomeProfile
 import com.leavingcheck.app.data.LeavingCheckBackup
 import com.leavingcheck.app.data.LeavingCheckRepository
 import com.leavingcheck.app.data.NfcScanResult
+import com.leavingcheck.app.data.NfcTagDetails
 import com.leavingcheck.app.data.generateHomeShareKey
 import com.leavingcheck.app.data.WifiEvaluationOutcome
 import com.leavingcheck.app.i18n.AppStrings
 import com.leavingcheck.app.i18n.LanguageOption
 import com.leavingcheck.app.i18n.LocalizationManager
 import com.leavingcheck.app.nfc.LeavingCheckNfcPayload
+import com.leavingcheck.app.nfc.NfcTagInspector
 import com.leavingcheck.app.nfc.NfcTagWriter
 import com.leavingcheck.app.nfc.NfcWriteResult
 import com.leavingcheck.app.update.AppUpdateManager
@@ -78,6 +81,15 @@ data class PendingTagRewrite(
     val wifiUpdateNeeded: Boolean = false
 )
 
+data class NfcInspectState(
+    val isActive: Boolean = false,
+    val isReading: Boolean = false,
+    val lastResult: NfcTagDetails? = null,
+    val matchedItemTitle: String? = null,
+    val matchedHomeName: String? = null,
+    val errorMessage: String? = null
+)
+
 data class LeavingCheckUiState(
     val homes: List<HomeProfile> = listOf(
         HomeProfile(
@@ -91,6 +103,7 @@ data class LeavingCheckUiState(
     val pendingNewNfcItem: CheckItem? = null,
     val pendingTagRewrite: PendingTagRewrite? = null,
     val nfcWriteStatus: NfcWriteStatus = NfcWriteStatus.Idle,
+    val nfcInspectState: NfcInspectState = NfcInspectState(),
     val isLoaded: Boolean = false,
     val showTutorialReplay: Boolean = false,
     val updateStatus: AppUpdateStatus = AppUpdateStatus.Idle,
@@ -108,6 +121,8 @@ data class LeavingCheckUiState(
     val allChecked: Boolean get() = totalCount > 0 && remainingCount == 0
     val isNfcWriteModeActive: Boolean
         get() = nfcWriteStatus is NfcWriteStatus.ReadyToWrite || nfcWriteStatus is NfcWriteStatus.Writing
+    val isNfcInspectModeActive: Boolean
+        get() = nfcInspectState.isActive
     val shouldShowTutorial: Boolean
         get() = (isLoaded && !settings.hasCompletedOnboarding) || showTutorialReplay
     val shouldShowUpdateBanner: Boolean
@@ -138,6 +153,7 @@ class LeavingCheckViewModel(
     private val pendingNewNfcItem = MutableStateFlow<CheckItem?>(null)
     private val pendingTagRewrite = MutableStateFlow<PendingTagRewrite?>(null)
     private val nfcWriteStatus = MutableStateFlow<NfcWriteStatus>(NfcWriteStatus.Idle)
+    private val nfcInspectState = MutableStateFlow(NfcInspectState())
     private val showTutorialReplay = MutableStateFlow(false)
     private val updateStatus = MutableStateFlow<AppUpdateStatus>(AppUpdateStatus.Idle)
     private val pendingBackupImport = MutableStateFlow<LeavingCheckBackup?>(null)
@@ -176,11 +192,13 @@ class LeavingCheckViewModel(
     val uiState: StateFlow<LeavingCheckUiState> = combine(
         baseUiState,
         updateStatus,
-        pendingBackupImport
-    ) { state, currentUpdateStatus, pendingBackup ->
+        pendingBackupImport,
+        nfcInspectState
+    ) { state, currentUpdateStatus, pendingBackup, inspectState ->
         state.copy(
             updateStatus = currentUpdateStatus,
-            pendingBackupImport = pendingBackup
+            pendingBackupImport = pendingBackup,
+            nfcInspectState = inspectState
         )
     }.stateIn(
         scope = viewModelScope,
@@ -300,11 +318,13 @@ class LeavingCheckViewModel(
     fun onStartNfcWrite(item: CheckItem) {
         val homeName = uiState.value.homes.firstOrNull { it.id == item.homeId }?.name
             ?: uiState.value.activeHome.name
+        nfcInspectState.value = nfcInspectState.value.copy(isActive = false, isReading = false)
         nfcWriteStatus.value = NfcWriteStatus.ReadyToWrite(item, homeName)
     }
 
     fun onCreateItemAndStartNfcWrite(title: String) {
         val activeHome = uiState.value.activeHome
+        nfcInspectState.value = nfcInspectState.value.copy(isActive = false, isReading = false)
         viewModelScope.launch {
             val created = repository.addItemAndReturn(title, activeHome.id) ?: return@launch
             nfcWriteStatus.value = NfcWriteStatus.ReadyToWrite(created, activeHome.name)
@@ -313,6 +333,91 @@ class LeavingCheckViewModel(
 
     fun onCancelNfcWrite() {
         nfcWriteStatus.value = NfcWriteStatus.Idle
+    }
+
+    fun onToggleNfcInspectMode() {
+        val current = nfcInspectState.value
+        if (current.isActive) {
+            nfcInspectState.value = current.copy(isActive = false, isReading = false)
+        } else {
+            nfcWriteStatus.value = NfcWriteStatus.Idle
+            nfcInspectState.value = current.copy(
+                isActive = true,
+                isReading = false,
+                errorMessage = null
+            )
+        }
+    }
+
+    fun onStopNfcInspectMode() {
+        val current = nfcInspectState.value
+        if (current.isActive || current.isReading) {
+            nfcInspectState.value = current.copy(isActive = false, isReading = false)
+        }
+    }
+
+    fun onClearNfcInspectResult() {
+        nfcInspectState.value = nfcInspectState.value.copy(
+            lastResult = null,
+            matchedItemTitle = null,
+            matchedHomeName = null,
+            errorMessage = null
+        )
+    }
+
+    fun onNfcTagDetectedForInspect(
+        tag: Tag,
+        cachedMessageHint: NdefMessage? = null,
+        onHapticTrigger: () -> Unit
+    ) {
+        nfcInspectState.value = nfcInspectState.value.copy(
+            isReading = true,
+            errorMessage = null
+        )
+        viewModelScope.launch {
+            val s = strings()
+            val details = runCatching {
+                NfcTagInspector.inspectTag(tag, cachedMessageHint)
+            }.getOrNull()
+
+            if (details == null) {
+                nfcInspectState.value = nfcInspectState.value.copy(
+                    isReading = false,
+                    errorMessage = s["nfc.inspect_err_read"]
+                )
+                return@launch
+            }
+
+            onHapticTrigger()
+            val snapshot = uiState.value
+            val matchedItem = details.uidHex?.let { uid ->
+                snapshot.allItems.firstOrNull { it.nfcTagUid.equals(uid, ignoreCase = true) }
+            } ?: details.leavingCheckItemIdPrefix?.takeIf { it.length >= 6 }?.let { prefix ->
+                val cleanPrefix = prefix.replace("-", "").lowercase()
+                snapshot.allItems.firstOrNull {
+                    it.id.replace("-", "").lowercase().startsWith(cleanPrefix)
+                }
+            }
+            val matchedHome = matchedItem?.let { item ->
+                snapshot.homes.firstOrNull { it.id == item.homeId }
+            }
+
+            nfcInspectState.value = nfcInspectState.value.copy(
+                isReading = false,
+                lastResult = details,
+                matchedItemTitle = matchedItem?.title,
+                matchedHomeName = matchedHome?.name,
+                errorMessage = null
+            )
+
+            _snackbarMessages.tryEmit(
+                s.format(
+                    "snackbar.nfc_inspected",
+                    "chip" to (details.chipModel ?: s["nfc.inspect_unknown"]),
+                    "uid" to (details.uidHex ?: "—")
+                )
+            )
+        }
     }
 
     fun onNfcTagDetectedForWrite(
@@ -348,7 +453,8 @@ class LeavingCheckViewModel(
                     repository.linkNfcTagToItem(
                         itemId = targetItem.id,
                         rawUid = result.tagUidHex,
-                        wifiOmittedForSpace = result.wifiOmittedDueToSpace
+                        wifiOmittedForSpace = result.wifiOmittedDueToSpace,
+                        tagDetails = result.tagDetails
                     )
                     onHapticTrigger()
                     val wasRewritePrompt = pendingTagRewrite.value?.item?.id == targetItem.id
@@ -424,11 +530,12 @@ class LeavingCheckViewModel(
     fun onNfcTagScanned(
         tagUidHex: String?,
         payload: LeavingCheckNfcPayload? = null,
+        tagDetails: NfcTagDetails? = null,
         onHapticTrigger: () -> Unit
     ) {
         viewModelScope.launch {
             val s = strings()
-            when (val result = repository.handleNfcTagScanned(tagUidHex, payload)) {
+            when (val result = repository.handleNfcTagScanned(tagUidHex, payload, tagDetails)) {
                 is NfcScanResult.CheckedExisting -> {
                     onHapticTrigger()
                     if (result.needsTagRewrite) {

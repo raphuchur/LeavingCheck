@@ -12,6 +12,7 @@ data class CheckItem(
     val nfcTagUid: String? = null,
     val needsTagRewrite: Boolean = false,
     val tagWifiOmittedForSpace: Boolean = false,
+    val tagDetails: NfcTagDetails? = null,
     val isChecked: Boolean = false,
     val lastCheckedTimestamp: Long? = null
 )

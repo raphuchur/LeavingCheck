@@ -2,12 +2,14 @@ import { AndroidProjectFile } from '../types/leavingCheck';
 
 import homeProfileKt from '../../app/src/main/java/com/leavingcheck/app/data/HomeProfile.kt?raw';
 import checkItemKt from '../../app/src/main/java/com/leavingcheck/app/data/CheckItem.kt?raw';
+import nfcTagDetailsKt from '../../app/src/main/java/com/leavingcheck/app/data/NfcTagDetails.kt?raw';
 import appSettingsStateKt from '../../app/src/main/java/com/leavingcheck/app/data/AppSettingsState.kt?raw';
 import leavingCheckBackupKt from '../../app/src/main/java/com/leavingcheck/app/data/LeavingCheckBackup.kt?raw';
 import backupFileManagerKt from '../../app/src/main/java/com/leavingcheck/app/data/BackupFileManager.kt?raw';
 import leavingCheckRepositoryKt from '../../app/src/main/java/com/leavingcheck/app/data/LeavingCheckRepository.kt?raw';
 import leavingCheckWidgetProviderKt from '../../app/src/main/java/com/leavingcheck/app/widget/LeavingCheckWidgetProvider.kt?raw';
 import nfcTagParserKt from '../../app/src/main/java/com/leavingcheck/app/nfc/NfcTagParser.kt?raw';
+import nfcTagInspectorKt from '../../app/src/main/java/com/leavingcheck/app/nfc/NfcTagInspector.kt?raw';
 import nfcTagWriterKt from '../../app/src/main/java/com/leavingcheck/app/nfc/NfcTagWriter.kt?raw';
 import hapticFeedbackHelperKt from '../../app/src/main/java/com/leavingcheck/app/nfc/HapticFeedbackHelper.kt?raw';
 import wifiSsidReaderKt from '../../app/src/main/java/com/leavingcheck/app/wifi/WifiSsidReader.kt?raw';
@@ -28,8 +30,15 @@ export const ANDROID_CORE_KOTLIN_FILES: AndroidProjectFile[] = [
     path: 'app/src/main/java/com/leavingcheck/app/data/CheckItem.kt',
     category: 'Daten & Persistenz',
     language: 'kotlin',
-    summary: 'Serialisierbares Datenmodell für Checklisten-Einträge inkl. homeId, NFC-UID und Zeitstempel',
+    summary: 'Serialisierbares Datenmodell für Checklisten-Einträge inkl. homeId, NFC-UID, Zeitstempel & gespeicherten Tag-Details',
     content: checkItemKt,
+  },
+  {
+    path: 'app/src/main/java/com/leavingcheck/app/data/NfcTagDetails.kt',
+    category: 'Daten & Persistenz',
+    language: 'kotlin',
+    summary: 'Serialisierbares Modell für NFC-Hardware-, Speicher-, NDEF-Record- & Rohdaten-Metadaten',
+    content: nfcTagDetailsKt,
   },
   {
     path: 'app/src/main/java/com/leavingcheck/app/data/AppSettingsState.kt',
@@ -77,14 +86,21 @@ export const ANDROID_CORE_KOTLIN_FILES: AndroidProjectFile[] = [
     path: 'app/src/main/java/com/leavingcheck/app/nfc/NfcTagParser.kt',
     category: 'NFC & WLAN',
     language: 'kotlin',
-    summary: 'Extrahiert Hardware-UID sowie LeavingCheck-NDEF-Payload v1 & v2 (Punkt + Zuhause) aus NFC-Intents',
+    summary: 'Extrahiert Hardware-UID sowie LeavingCheck-NDEF-Payload v1–v3 (Punkt, Zuhause & WLAN) aus NFC-Intents',
     content: nfcTagParserKt,
+  },
+  {
+    path: 'app/src/main/java/com/leavingcheck/app/nfc/NfcTagInspector.kt',
+    category: 'NFC & WLAN',
+    language: 'kotlin',
+    summary: 'Liest Chip-Typ (inkl. NXP GET_VERSION), Hersteller, UID, HF-Parameter, Speicherauslastung, NDEF-Records & Rohdaten aus',
+    content: nfcTagInspectorKt,
   },
   {
     path: 'app/src/main/java/com/leavingcheck/app/nfc/NfcTagWriter.kt',
     category: 'NFC & WLAN',
     language: 'kotlin',
-    summary: 'Beschreibt Ndef- & NdefFormatable-Tags im NTAG213-optimierten Offline-v2-Format + Android Application Record (AAR)',
+    summary: 'Beschreibt Ndef- & NdefFormatable-Tags im Offline-v3-Format + AAR und liest direkt danach alle Tag-Details aus',
     content: nfcTagWriterKt,
   },
   {

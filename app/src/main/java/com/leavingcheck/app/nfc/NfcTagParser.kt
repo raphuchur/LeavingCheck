@@ -22,7 +22,8 @@ data class LeavingCheckNfcPayload(
 data class ParsedNfcTag(
     val tag: Tag?,
     val uidHex: String?,
-    val payload: LeavingCheckNfcPayload?
+    val payload: LeavingCheckNfcPayload?,
+    val rawNdefMessage: NdefMessage? = null
 ) {
     val checkItemId: String? get() = payload?.itemIdOrPrefix
 }
@@ -43,10 +44,16 @@ object NfcTagParser {
         val tag: Tag? = extractTag(intent)
         val idBytes = tag?.id ?: intent.getByteArrayExtra(NfcAdapter.EXTRA_ID)
         val uidHex = formatUidHex(idBytes)
-        val payload = extractLeavingCheckPayload(intent, tag)
+        val messages = collectNdefMessages(intent, tag)
+        val payload = extractPayloadFromMessages(messages)
 
         if (tag == null && uidHex == null && payload == null) return null
-        return ParsedNfcTag(tag = tag, uidHex = uidHex, payload = payload)
+        return ParsedNfcTag(
+            tag = tag,
+            uidHex = uidHex,
+            payload = payload,
+            rawNdefMessage = messages.firstOrNull()
+        )
     }
 
     /**
@@ -148,7 +155,7 @@ object NfcTagParser {
         return intent.getParcelableExtra(NfcAdapter.EXTRA_TAG) as? Tag
     }
 
-    private fun extractLeavingCheckPayload(intent: Intent, tag: Tag?): LeavingCheckNfcPayload? {
+    private fun collectNdefMessages(intent: Intent, tag: Tag?): List<NdefMessage> {
         val messages = mutableListOf<NdefMessage>()
 
         // 1. Cached NDEF message directly from the Tag object (immune to EXTRA_NDEF_MESSAGES
@@ -174,7 +181,7 @@ object NfcTagParser {
             messages.addAll(typedExtras)
         }
 
-        return extractPayloadFromMessages(messages)
+        return messages
     }
 
     private fun extractPayloadFromMessages(messages: List<NdefMessage>): LeavingCheckNfcPayload? {

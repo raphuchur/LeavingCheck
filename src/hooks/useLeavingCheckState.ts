@@ -7,6 +7,8 @@ import {
   BackupImportMode,
   CheckItem,
   HomeProfile,
+  NfcInspectState,
+  NfcTagDetails,
   NfcWriteState,
   PendingBackupImport,
   PendingTagRewrite,
@@ -22,6 +24,7 @@ import {
   shareBackupFile,
 } from '../utils/backup';
 import { AppTranslator, createTranslator, LANGUAGE_SYSTEM } from '../utils/i18n';
+import { buildSimulatedLeavingCheckTagDetails } from '../utils/nfcInspector';
 
 const STORAGE_KEY_HOMES = 'leavingcheck_homes_v1';
 const STORAGE_KEY_ITEMS = 'leavingcheck_items_v2';
@@ -63,6 +66,17 @@ const DEFAULT_STARTER_ITEMS: CheckItem[] = [
     writtenHomeName: 'Mein Zuhause',
     writtenItemTitle: 'Herd aus',
     writtenWifiSsid: null,
+    tagDetails: buildSimulatedLeavingCheckTagDetails({
+      uidHex: '04:A2:3F:19:8C:55:80',
+      chipModel: 'NTAG213',
+      version: 2,
+      itemIdPrefix: 'starte',
+      homeShareKey: 'mine84a1',
+      homeName: 'Mein Zuhause',
+      itemTitle: 'Herd aus',
+      wifiSsid: null,
+      inspectedAtEpochMillis: Date.now() - 1000 * 60 * 145,
+    }),
     isChecked: false,
     lastCheckedTimestamp: Date.now() - 1000 * 60 * 145,
   },
@@ -76,6 +90,17 @@ const DEFAULT_STARTER_ITEMS: CheckItem[] = [
     writtenHomeName: 'Mein Zuhause',
     writtenItemTitle: 'Fenster geschlossen',
     writtenWifiSsid: 'FRITZ!Box-Zuhause',
+    tagDetails: buildSimulatedLeavingCheckTagDetails({
+      uidHex: '04:B9:71:02:4E:12:80',
+      chipModel: 'NTAG215',
+      version: 3,
+      itemIdPrefix: 'startf',
+      homeShareKey: 'mine84a1',
+      homeName: 'Mein Zuhause',
+      itemTitle: 'Fenster geschlossen',
+      wifiSsid: 'FRITZ!Box-Zuhause',
+      inspectedAtEpochMillis: Date.now() - 1000 * 60 * 12,
+    }),
     isChecked: true,
     lastCheckedTimestamp: Date.now() - 1000 * 60 * 12,
   },
@@ -84,6 +109,7 @@ const DEFAULT_STARTER_ITEMS: CheckItem[] = [
     homeId: MY_HOME_ID,
     title: 'Wohnungstür abgeschlossen',
     nfcTagUid: '04:C4:11:88:3A:9F:80',
+    tagDetails: null,
     isChecked: false,
     lastCheckedTimestamp: Date.now() - 1000 * 60 * 60 * 22,
   },
@@ -92,6 +118,7 @@ const DEFAULT_STARTER_ITEMS: CheckItem[] = [
     homeId: MY_HOME_ID,
     title: 'Schlüssel & Geldbörse',
     nfcTagUid: null,
+    tagDetails: null,
     isChecked: false,
     lastCheckedTimestamp: null,
   },
@@ -105,6 +132,17 @@ const DEFAULT_STARTER_ITEMS: CheckItem[] = [
     writtenHomeName: 'Bei Freundin',
     writtenItemTitle: 'Herd & Kaffeemaschine aus',
     writtenWifiSsid: 'Vodafone-Julia',
+    tagDetails: buildSimulatedLeavingCheckTagDetails({
+      uidHex: '04:D8:22:41:7A:10:80',
+      chipModel: 'NTAG216',
+      version: 3,
+      itemIdPrefix: 'partne',
+      homeShareKey: 'julia202',
+      homeName: 'Bei Freundin',
+      itemTitle: 'Herd & Kaffeemaschine aus',
+      wifiSsid: 'Vodafone-Julia',
+      inspectedAtEpochMillis: Date.now() - 1000 * 60 * 90,
+    }),
     isChecked: true,
     lastCheckedTimestamp: Date.now() - 1000 * 60 * 90,
   },
@@ -118,6 +156,17 @@ const DEFAULT_STARTER_ITEMS: CheckItem[] = [
     writtenHomeName: 'Bei Freundin',
     writtenItemTitle: 'Balkontür zu',
     writtenWifiSsid: 'Vodafone-Julia',
+    tagDetails: buildSimulatedLeavingCheckTagDetails({
+      uidHex: '04:E5:90:31:5B:44:80',
+      chipModel: 'NTAG213',
+      version: 3,
+      itemIdPrefix: 'partnb',
+      homeShareKey: 'julia202',
+      homeName: 'Bei Freundin',
+      itemTitle: 'Balkontür zu',
+      wifiSsid: 'Vodafone-Julia',
+      inspectedAtEpochMillis: Date.now() - 1000 * 60 * 95,
+    }),
     isChecked: false,
     lastCheckedTimestamp: Date.now() - 1000 * 60 * 95,
   },
@@ -126,6 +175,7 @@ const DEFAULT_STARTER_ITEMS: CheckItem[] = [
     homeId: PARTNER_HOME_ID,
     title: 'Schlüssel & Ladekabel',
     nfcTagUid: null,
+    tagDetails: null,
     isChecked: false,
     lastCheckedTimestamp: null,
   },
@@ -427,6 +477,14 @@ export function useLeavingCheckState() {
   const [pendingNewNfcItem, setPendingNewNfcItem] = useState<CheckItem | null>(null);
   const [pendingTagRewrite, setPendingTagRewrite] = useState<PendingTagRewrite | null>(null);
   const [nfcWriteState, setNfcWriteState] = useState<NfcWriteState>({ status: 'idle' });
+  const [nfcInspectState, setNfcInspectState] = useState<NfcInspectState>({
+    isActive: false,
+    isReading: false,
+    lastResult: null,
+    matchedItemTitle: null,
+    matchedHomeName: null,
+    errorMessage: null,
+  });
   const [snackbarMessage, setSnackbarMessage] = useState<string | null>(null);
   const [activityLog, setActivityLog] = useState<ActivityLogEntry[]>([]);
   const [webNfcSupported] = useState<boolean>(
@@ -449,6 +507,7 @@ export function useLeavingCheckState() {
   const itemsRef = useRef<CheckItem[]>(allItems);
   const settingsRef = useRef<AppSettingsState>(settings);
   const nfcWriteStateRef = useRef<NfcWriteState>(nfcWriteState);
+  const nfcInspectStateRef = useRef<NfcInspectState>(nfcInspectState);
   const pendingTagRewriteRef = useRef<PendingTagRewrite | null>(pendingTagRewrite);
   const i18nRef = useRef<AppTranslator>(i18n);
 
@@ -456,6 +515,7 @@ export function useLeavingCheckState() {
   itemsRef.current = allItems;
   settingsRef.current = settings;
   nfcWriteStateRef.current = nfcWriteState;
+  nfcInspectStateRef.current = nfcInspectState;
   pendingTagRewriteRef.current = pendingTagRewrite;
   i18nRef.current = i18n;
 
@@ -897,6 +957,7 @@ export function useLeavingCheckState() {
                 writtenItemTitle: null,
                 writtenWifiSsid: null,
                 tagWifiOmittedForSpace: false,
+                tagDetails: null,
               }
             : item
         )
@@ -912,6 +973,7 @@ export function useLeavingCheckState() {
   const startNfcWrite = useCallback((item: CheckItem) => {
     const homeName =
       homesRef.current.find((h) => h.id === item.homeId)?.name ?? homesRef.current[0].name;
+    setNfcInspectState((prev) => ({ ...prev, isActive: false, isReading: false }));
     setNfcWriteState({
       status: 'ready',
       itemId: item.id,
@@ -932,10 +994,12 @@ export function useLeavingCheckState() {
         title: trimmed,
         nfcTagUid: null,
         nfcTagProgrammed: false,
+        tagDetails: null,
         isChecked: false,
         lastCheckedTimestamp: null,
       };
       setAllItems((prev) => [...prev, created]);
+      setNfcInspectState((prev) => ({ ...prev, isActive: false, isReading: false }));
       setNfcWriteState({
         status: 'ready',
         itemId: created.id,
@@ -953,6 +1017,67 @@ export function useLeavingCheckState() {
   const cancelNfcWrite = useCallback(() => {
     setNfcWriteState({ status: 'idle' });
   }, []);
+
+  const toggleNfcInspectMode = useCallback(() => {
+    setNfcInspectState((prev) => {
+      if (prev.isActive) {
+        return { ...prev, isActive: false, isReading: false };
+      }
+      setNfcWriteState({ status: 'idle' });
+      return { ...prev, isActive: true, isReading: false, errorMessage: null };
+    });
+  }, []);
+
+  const stopNfcInspectMode = useCallback(() => {
+    setNfcInspectState((prev) =>
+      prev.isActive || prev.isReading ? { ...prev, isActive: false, isReading: false } : prev
+    );
+  }, []);
+
+  const clearNfcInspectResult = useCallback(() => {
+    setNfcInspectState((prev) => ({
+      ...prev,
+      lastResult: null,
+      matchedItemTitle: null,
+      matchedHomeName: null,
+      errorMessage: null,
+    }));
+  }, []);
+
+  const inspectTagDetails = useCallback(
+    (details: NfcTagDetails) => {
+      triggerHapticFeedback();
+      const matchedItem =
+        (details.uidHex
+          ? itemsRef.current.find(
+              (item) => item.nfcTagUid?.toUpperCase() === details.uidHex?.toUpperCase()
+            )
+          : undefined) ?? null;
+      const matchedHome = matchedItem
+        ? homesRef.current.find((h) => h.id === matchedItem.homeId) ?? null
+        : null;
+
+      setNfcInspectState((prev) => ({
+        ...prev,
+        isReading: false,
+        lastResult: details,
+        matchedItemTitle: matchedItem?.title ?? null,
+        matchedHomeName: matchedHome?.name ?? null,
+        errorMessage: null,
+      }));
+      showSnackbar(
+        i18nRef.current.t('snackbar.nfc_inspected', {
+          chip: details.chipModel ?? i18nRef.current.t('nfc.inspect_unknown'),
+          uid: details.uidHex ?? '—',
+        })
+      );
+      appendLog(
+        'nfc',
+        `Live-Inspektor: ${details.chipModel ?? 'NFC-Tag'} (${details.uidHex ?? '—'}) · ${details.usedBytes}/${details.maxBytes} B · ${details.records.length} NDEF-Record(s)`
+      );
+    },
+    [appendLog, showSnackbar]
+  );
 
   const manualResetAll = useCallback(() => {
     const activeId = settingsRef.current.activeHomeId;
@@ -993,6 +1118,19 @@ export function useLeavingCheckState() {
           primaryWifi
         );
 
+        const builtDetails = buildSimulatedLeavingCheckTagDetails({
+          uidHex: normalizedUid,
+          chipModel:
+            (targetItem?.tagDetails?.chipModel as 'NTAG213' | 'NTAG215' | 'NTAG216' | undefined) ??
+            'NTAG215',
+          version: 3,
+          itemIdPrefix: writeState.itemId.replace(/[^a-zA-Z0-9]/g, '').slice(0, 6) || 'item01',
+          homeShareKey: targetHome.shareKey,
+          homeName: targetHome.name,
+          itemTitle: finalTitle,
+          wifiSsid: built.wifiSsidIncluded,
+        });
+
         setAllItems((prev) =>
           prev.map((item) => {
             if (item.id === writeState.itemId) {
@@ -1006,6 +1144,7 @@ export function useLeavingCheckState() {
                 writtenItemTitle: finalTitle,
                 writtenWifiSsid: built.wifiSsidIncluded,
                 tagWifiOmittedForSpace: built.wifiOmittedDueToSpace,
+                tagDetails: builtDetails,
               };
             }
             if (item.nfcTagUid?.toUpperCase() === normalizedUid) {
@@ -1019,6 +1158,7 @@ export function useLeavingCheckState() {
                 writtenItemTitle: null,
                 writtenWifiSsid: null,
                 tagWifiOmittedForSpace: false,
+                tagDetails: null,
               };
             }
             return item;
@@ -1106,6 +1246,71 @@ export function useLeavingCheckState() {
       const currentItems = itemsRef.current;
       const currentActiveId = settingsRef.current.activeHomeId;
       const payload = options?.sharedPayload;
+
+      // Live-Scan-Inspektor im NFC-Reiter: liest Tag aus, ohne abzuhaken oder zu verändern
+      if (nfcInspectStateRef.current.isActive) {
+        const matchedExisting = currentItems.find(
+          (item) => item.nfcTagUid?.toUpperCase() === normalizedUid
+        );
+        const matchedHome = matchedExisting
+          ? currentHomes.find((h) => h.id === matchedExisting.homeId) ?? currentHomes[0]
+          : currentHomes.find((h) => h.id === currentActiveId) ?? currentHomes[0];
+        const inspectedDetails: NfcTagDetails = payload
+          ? buildSimulatedLeavingCheckTagDetails({
+              uidHex: normalizedUid,
+              chipModel: 'NTAG215',
+              version: payload.version ?? 3,
+              itemIdPrefix: payload.itemIdPrefix ?? 'shared',
+              homeShareKey: payload.homeShareKey,
+              homeName: payload.homeName,
+              itemTitle: payload.itemTitle,
+              wifiSsid: payload.wifiSsid ?? null,
+              inspectedAtEpochMillis: now,
+            })
+          : matchedExisting?.tagDetails
+            ? { ...matchedExisting.tagDetails, inspectedAtEpochMillis: now }
+            : matchedExisting
+              ? buildSimulatedLeavingCheckTagDetails({
+                  uidHex: normalizedUid,
+                  chipModel: 'NTAG213',
+                  version: matchedExisting.tagVersion ?? (matchedExisting.nfcTagProgrammed ? 3 : 1),
+                  itemIdPrefix: matchedExisting.id.replace(/[^a-zA-Z0-9]/g, '').slice(0, 6),
+                  homeShareKey: matchedHome.shareKey,
+                  homeName: matchedExisting.writtenHomeName ?? matchedHome.name,
+                  itemTitle: matchedExisting.writtenItemTitle ?? matchedExisting.title,
+                  wifiSsid: matchedExisting.writtenWifiSsid ?? null,
+                  inspectedAtEpochMillis: now,
+                })
+              : {
+                  uidHex: normalizedUid,
+                  uidByteLength: normalizedUid.split(':').length,
+                  manufacturer: normalizedUid.startsWith('04:') ? 'NXP Semiconductors' : null,
+                  chipModel: 'NTAG213',
+                  nfcForumType: 'NFC Forum Type 2',
+                  usedBytes: 0,
+                  maxBytes: 137,
+                  isWritable: true,
+                  canMakeReadOnly: true,
+                  isNdefFormatted: false,
+                  technologies: ['NfcA', 'MifareUltralight', 'NdefFormatable'],
+                  atqaHex: '0x44 0x00',
+                  sakHex: '0x00',
+                  maxTransceiveLength: 253,
+                  ndefRecordCount: 0,
+                  records: [],
+                  leavingCheckFormatVersion: null,
+                  leavingCheckItemIdPrefix: null,
+                  leavingCheckHomeKey: null,
+                  leavingCheckHomeName: null,
+                  leavingCheckItemTitle: null,
+                  leavingCheckWifiSsid: null,
+                  aarPackageName: null,
+                  inspectedAtEpochMillis: now,
+                };
+
+        inspectTagDetails(inspectedDetails);
+        return;
+      }
 
       triggerHapticFeedback();
 
@@ -1429,7 +1634,24 @@ export function useLeavingCheckState() {
         setAllItems((prev) =>
           prev.map((item) =>
             item.id === existing.id
-              ? { ...item, isChecked: true, lastCheckedTimestamp: now }
+              ? {
+                  ...item,
+                  isChecked: true,
+                  lastCheckedTimestamp: now,
+                  tagDetails:
+                    item.tagDetails ??
+                    buildSimulatedLeavingCheckTagDetails({
+                      uidHex: normalizedUid,
+                      chipModel: 'NTAG213',
+                      version: item.tagVersion ?? (item.nfcTagProgrammed ? 3 : 1),
+                      itemIdPrefix: item.id.replace(/[^a-zA-Z0-9]/g, '').slice(0, 6),
+                      homeShareKey: targetHome.shareKey,
+                      homeName: item.writtenHomeName ?? targetHome.name,
+                      itemTitle: item.writtenItemTitle ?? item.title,
+                      wifiSsid: item.writtenWifiSsid ?? null,
+                      inspectedAtEpochMillis: now,
+                    }),
+                }
               : item
           )
         );
@@ -1522,7 +1744,7 @@ export function useLeavingCheckState() {
         );
       }
     },
-    [appendLog, showSnackbar]
+    [appendLog, inspectTagDetails, showSnackbar]
   );
 
   const confirmNewNfcItemName = useCallback(
@@ -2438,6 +2660,14 @@ export function useLeavingCheckState() {
     setPendingTagRewrite(null);
     setPendingBackupImport(null);
     setNfcWriteState({ status: 'idle' });
+    setNfcInspectState({
+      isActive: false,
+      isReading: false,
+      lastResult: null,
+      matchedItemTitle: null,
+      matchedHomeName: null,
+      errorMessage: null,
+    });
     setInstalledAppVersion(INITIAL_APP_VERSION);
     setUpdateState({ status: 'idle' });
     setCachedApkBytes(0);
@@ -2459,6 +2689,7 @@ export function useLeavingCheckState() {
     pendingTagRewrite,
     pendingBackupImport,
     nfcWriteState,
+    nfcInspectState,
     snackbarMessage,
     activityLog,
     webNfcSupported,
@@ -2480,6 +2711,10 @@ export function useLeavingCheckState() {
     startNfcWrite,
     createItemAndStartNfcWrite,
     cancelNfcWrite,
+    toggleNfcInspectMode,
+    stopNfcInspectMode,
+    clearNfcInspectResult,
+    inspectTagDetails,
     manualResetAll,
     handleNfcScan,
     dismissPendingTagRewrite,

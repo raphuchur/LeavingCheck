@@ -148,6 +148,7 @@ fun MainScreen(viewModel: LeavingCheckViewModel) {
                     onClick = {
                         activeDestination = AppDestination.CHECKLIST
                         viewModel.onCancelNfcWrite()
+                        viewModel.onStopNfcInspectMode()
                     },
                     icon = {
                         Icon(
@@ -249,9 +250,12 @@ fun MainScreen(viewModel: LeavingCheckViewModel) {
                         activeHomeName = uiState.activeHome.name,
                         items = uiState.items,
                         writeStatus = uiState.nfcWriteStatus,
+                        inspectState = uiState.nfcInspectState,
                         onSelectItemToWrite = viewModel::onStartNfcWrite,
                         onRequestCreateItemToWrite = { showAddForNfcDialog = true },
-                        onCancelWrite = viewModel::onCancelNfcWrite
+                        onCancelWrite = viewModel::onCancelNfcWrite,
+                        onToggleInspectMode = viewModel::onToggleNfcInspectMode,
+                        onClearInspectResult = viewModel::onClearNfcInspectResult
                     )
                 }
             }

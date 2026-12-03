@@ -96,6 +96,7 @@ export function buildLeavingCheckBackupJson(
     nfcTagUid: item.nfcTagUid,
     needsTagRewrite: Boolean(item.needsTagRewrite && item.nfcTagUid),
     tagWifiOmittedForSpace: Boolean(item.tagWifiOmittedForSpace && item.nfcTagUid),
+    tagDetails: item.nfcTagUid ? (item.tagDetails ?? null) : null,
     isChecked: Boolean(item.isChecked),
     lastCheckedTimestamp: item.lastCheckedTimestamp ?? null,
   }));
@@ -271,6 +272,10 @@ export function parseAndValidateBackupJson(
       writtenItemTitle: cleanUid ? cleanTitle : null,
       writtenWifiSsid: cleanUid ? parentHome.wifiSsids[0] ?? null : null,
       tagWifiOmittedForSpace: Boolean(item.tagWifiOmittedForSpace && cleanUid),
+      tagDetails:
+        cleanUid && item.tagDetails && typeof item.tagDetails === 'object'
+          ? (item.tagDetails as CheckItem['tagDetails'])
+          : null,
       isChecked: Boolean(item.isChecked),
       lastCheckedTimestamp:
         typeof item.lastCheckedTimestamp === 'number' && Number.isFinite(item.lastCheckedTimestamp)

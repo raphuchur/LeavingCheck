@@ -251,6 +251,22 @@ fun SettingsBottomSheet(
         }
     }
 
+    val createBackupDocumentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            onSaveBackupToUri(uri)
+        }
+    }
+
+    val openBackupDocumentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            onImportBackupUriSelected(uri)
+        }
+    }
+
     BackHandler(enabled = currentDestination != SettingsDestination.OVERVIEW) {
         currentDestination = SettingsDestination.OVERVIEW
     }
@@ -1484,6 +1500,268 @@ private fun formatGraceLabel(minutes: Int, strings: AppStrings): String {
         0 -> strings["settings.grace_immediate"]
         60 -> strings["settings.grace_hour"]
         else -> strings.format("settings.grace_minutes", "minutes" to minutes)
+    }
+}
+
+@Composable
+private fun BackupAndExportSubmenu(
+    homes: List<HomeProfile>,
+    allItems: List<CheckItem>,
+    strings: AppStrings,
+    onShareBackup: () -> Unit,
+    onSaveBackupFile: () -> Unit,
+    onChooseImportFile: () -> Unit
+) {
+    val totalWifis = homes.sumOf { it.wifiSsids.size }
+    val totalNfcTags = allItems.count { !it.nfcTagUid.isNullOrBlank() }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        // Current data inventory (unboxed, clean typography)
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = strings["backup.inventory_title"],
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                text = strings.format(
+                    "backup.inventory_counts",
+                    "homes" to homes.size,
+                    "items" to allItems.size,
+                    "tags" to totalNfcTags,
+                    "wifis" to totalWifis
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+        // Export section (old device)
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                text = strings["backup.export_title"],
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = strings["backup.export_desc"],
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Button(
+                onClick = onShareBackup,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+            ) {
+                Icon(Icons.Rounded.Share, contentDescription = null)
+                Text("  ${strings["backup.share_btn"]}")
+            }
+
+            OutlinedButton(
+                onClick = onSaveBackupFile,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+            ) {
+                Icon(Icons.Rounded.SaveAlt, contentDescription = null)
+                Text("  ${strings["backup.save_file_btn"]}")
+            }
+        }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+        // Import section (new device)
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                text = strings["backup.import_title"],
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = strings["backup.import_desc"],
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            OutlinedButton(
+                onClick = onChooseImportFile,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+            ) {
+                Icon(Icons.Rounded.UploadFile, contentDescription = null)
+                Text("  ${strings["backup.import_btn"]}")
+            }
+        }
+    }
+}
+
+@Composable
+private fun BackupImportPreviewDialog(
+    backup: LeavingCheckBackup,
+    strings: AppStrings,
+    onDismiss: () -> Unit,
+    onConfirm: (mode: BackupImportMode, applySettingsOnMerge: Boolean) -> Unit
+) {
+    var selectedMode by remember(backup) { mutableStateOf(BackupImportMode.REPLACE) }
+    var applySettingsOnMerge by remember(backup) { mutableStateOf(false) }
+
+    val summary = backup.summary
+    val formattedDate = remember(summary.exportedAt) {
+        DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, Locale.getDefault())
+            .format(Date(summary.exportedAt))
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = strings["backup.preview_title"],
+                fontWeight = FontWeight.SemiBold
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = strings.format(
+                            "backup.preview_meta",
+                            "date" to formattedDate,
+                            "version" to summary.appVersion
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = strings.format(
+                            "backup.inventory_counts",
+                            "homes" to summary.homeCount,
+                            "items" to summary.itemCount,
+                            "tags" to summary.nfcTagCount,
+                            "wifis" to summary.wifiCount
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+                BackupModeOptionRow(
+                    title = strings["backup.mode_replace_title"],
+                    description = strings["backup.mode_replace_desc"],
+                    selected = selectedMode == BackupImportMode.REPLACE,
+                    onClick = { selectedMode = BackupImportMode.REPLACE }
+                )
+
+                BackupModeOptionRow(
+                    title = strings["backup.mode_merge_title"],
+                    description = strings["backup.mode_merge_desc"],
+                    selected = selectedMode == BackupImportMode.MERGE,
+                    onClick = { selectedMode = BackupImportMode.MERGE }
+                )
+
+                AnimatedVisibility(visible = selectedMode == BackupImportMode.MERGE) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { applySettingsOnMerge = !applySettingsOnMerge }
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Checkbox(
+                            checked = applySettingsOnMerge,
+                            onCheckedChange = { applySettingsOnMerge = it }
+                        )
+                        Text(
+                            text = strings["backup.merge_apply_settings"],
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(strings["dialog.cancel"])
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onConfirm(selectedMode, applySettingsOnMerge) }) {
+                Text(
+                    text = if (selectedMode == BackupImportMode.REPLACE) {
+                        strings["backup.confirm_replace_btn"]
+                    } else {
+                        strings["backup.confirm_merge_btn"]
+                    }
+                )
+            }
+        }
+    )
+}
+
+@Composable
+private fun BackupModeOptionRow(
+    title: String,
+    description: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(
+                if (selected) {
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                }
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        RadioButton(
+            selected = selected,
+            onClick = null,
+            modifier = Modifier.padding(top = 2.dp)
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }
 
