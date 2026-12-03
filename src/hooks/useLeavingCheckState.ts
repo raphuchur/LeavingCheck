@@ -20,11 +20,12 @@ const STORAGE_KEY_SETTINGS = 'leavingcheck_settings_v4';
 
 const MY_HOME_ID = 'home-mine';
 const PARTNER_HOME_ID = 'home-partner';
+const LEGACY_SHARED_DEFAULT_KEY = 'home0001';
 
 const DEFAULT_HOMES: HomeProfile[] = [
   {
     id: MY_HOME_ID,
-    shareKey: 'home0001',
+    shareKey: 'mine84a1',
     name: 'Mein Zuhause',
     wifiSsids: ['FRITZ!Box-Zuhause'],
     wasAwayFromWifi: false,
@@ -49,8 +50,10 @@ const DEFAULT_STARTER_ITEMS: CheckItem[] = [
     title: 'Herd aus',
     nfcTagUid: '04:A2:3F:19:8C:55:80',
     nfcTagProgrammed: true,
+    tagVersion: 2,
     writtenHomeName: 'Mein Zuhause',
     writtenItemTitle: 'Herd aus',
+    writtenWifiSsid: null,
     isChecked: false,
     lastCheckedTimestamp: Date.now() - 1000 * 60 * 145,
   },
@@ -60,8 +63,10 @@ const DEFAULT_STARTER_ITEMS: CheckItem[] = [
     title: 'Fenster geschlossen',
     nfcTagUid: '04:B9:71:02:4E:12:80',
     nfcTagProgrammed: true,
+    tagVersion: 3,
     writtenHomeName: 'Mein Zuhause',
     writtenItemTitle: 'Fenster geschlossen',
+    writtenWifiSsid: 'FRITZ!Box-Zuhause',
     isChecked: true,
     lastCheckedTimestamp: Date.now() - 1000 * 60 * 12,
   },
@@ -87,8 +92,10 @@ const DEFAULT_STARTER_ITEMS: CheckItem[] = [
     title: 'Herd & Kaffeemaschine aus',
     nfcTagUid: '04:D8:22:41:7A:10:80',
     nfcTagProgrammed: true,
+    tagVersion: 3,
     writtenHomeName: 'Bei Freundin',
     writtenItemTitle: 'Herd & Kaffeemaschine aus',
+    writtenWifiSsid: 'Vodafone-Julia',
     isChecked: true,
     lastCheckedTimestamp: Date.now() - 1000 * 60 * 90,
   },
@@ -98,8 +105,10 @@ const DEFAULT_STARTER_ITEMS: CheckItem[] = [
     title: 'Balkontür zu',
     nfcTagUid: '04:E5:90:31:5B:44:80',
     nfcTagProgrammed: true,
+    tagVersion: 3,
     writtenHomeName: 'Bei Freundin',
     writtenItemTitle: 'Balkontür zu',
+    writtenWifiSsid: 'Vodafone-Julia',
     isChecked: false,
     lastCheckedTimestamp: Date.now() - 1000 * 60 * 95,
   },
@@ -165,8 +174,17 @@ function createId(): string {
   return `lc-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 }
 
+function isLegacySharedHomeKey(key: string | null | undefined): boolean {
+  const clean = key?.trim().toLowerCase() ?? '';
+  return clean.length < 4 || clean === LEGACY_SHARED_DEFAULT_KEY;
+}
+
 function createShareKey(): string {
-  return createId().replace(/-/g, '').slice(0, 8).toLowerCase();
+  for (let i = 0; i < 6; i += 1) {
+    const candidate = createId().replace(/-/g, '').slice(0, 8).toLowerCase();
+    if (!isLegacySharedHomeKey(candidate)) return candidate;
+  }
+  return `h${Date.now().toString(36).slice(-7)}`;
 }
 
 function loadInitialHomes(): HomeProfile[] {
@@ -174,7 +192,13 @@ function loadInitialHomes(): HomeProfile[] {
     const raw = localStorage.getItem(STORAGE_KEY_HOMES);
     if (!raw) return DEFAULT_HOMES;
     const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    if (Array.isArray(parsed) && parsed.length > 0) {
+      return parsed.map((home: HomeProfile) =>
+        isLegacySharedHomeKey(home.shareKey)
+          ? { ...home, shareKey: createShareKey() }
+          : home
+      );
+    }
   } catch {
     // Fallback
   }
@@ -272,16 +296,109 @@ function matchesTagField(tagValue: string, localValue: string): boolean {
   );
 }
 
-function estimateNdefV2ByteCount(
+function utf8ByteLength(text: string): number {
+  return new TextEncoder().encode(text).length;
+}
+
+function trimToMaxUtf8Bytes(text: string, maxBytes: number): string {
+  if (maxBytes <= 0) return '';
+  let result = '';
+  for (const ch of text) {
+    if (utf8ByteLength(result + ch) > maxBytes) break;
+    result += ch;
+  }
+  return result.trim();
+}
+
+function disambiguateHomeName(
+  baseName: string,
+  wifiSsid: string | null,
+  existingHomes: HomeProfile[]
+): string {
+  const cleanBase = baseName.trim() || 'Zuhause';
+  if (!existingHomes.some((h) => h.name.toLowerCase() === cleanBase.toLowerCase())) {
+    return cleanBase;
+  }
+  const cleanWifi = wifiSsid?.trim() || null;
+  if (cleanWifi) {
+    const wifiCandidate = `${cleanBase} (${cleanWifi})`;
+    if (!existingHomes.some((h) => h.name.toLowerCase() === wifiCandidate.toLowerCase())) {
+      return wifiCandidate;
+    }
+  }
+  for (let n = 2; n <= 99; n += 1) {
+    const numbered = `${cleanBase} (${n})`;
+    if (!existingHomes.some((h) => h.name.toLowerCase() === numbered.toLowerCase())) {
+      return numbered;
+    }
+  }
+  return `${cleanBase} (${createShareKey().slice(0, 4)})`;
+}
+
+function buildSimulatedNdefV3(
   itemId: string,
   homeShareKey: string,
   homeName: string,
-  itemTitle: string
-): number {
-  const payload = `2|${itemId.replace(/-/g, '').slice(0, 8)}|${homeShareKey.slice(0, 8)}|${homeName}|${itemTitle}`;
-  const payloadBytes = new TextEncoder().encode(payload).length;
-  // 77 Bytes fixed NDEF overhead (MIME header + type + AAR header + package name)
-  return Math.min(137, 77 + payloadBytes);
+  itemTitle: string,
+  homeWifiSsid: string | null
+): { byteCount: number; wifiSsidIncluded: string | null; wifiOmittedDueToSpace: boolean } {
+  const MAX_NTAG213_BYTES = 137;
+  const FIXED_NDEF_OVERHEAD = 79; // MIME (41B) + AAR (38B)
+  const payloadBudget = MAX_NTAG213_BYTES - FIXED_NDEF_OVERHEAD; // 58B
+
+  const cleanItemId = itemId.replace(/[^a-zA-Z0-9]/g, '').slice(0, 6) || 'item01';
+  const cleanKey = homeShareKey.replace(/[^a-zA-Z0-9]/g, '').slice(0, 8).toLowerCase() || createShareKey();
+  const cleanHome = homeName.replace(/[|\n\r]/g, ' ').trim() || 'Zuhause';
+  const cleanTitle = itemTitle.replace(/[|\n\r]/g, ' ').trim() || 'Check';
+  const cleanWifi = homeWifiSsid?.replace(/[|\n\r]/g, '').trim() || null;
+
+  const prefix = `3|${cleanItemId}|${cleanKey}|`;
+  const prefixBytes = utf8ByteLength(prefix);
+
+  // 1. Try fitting full homeName + itemTitle + full Wi-Fi SSID (never truncate SSID!)
+  if (cleanWifi) {
+    const fullWithWifi = `${prefix}${cleanHome}|${cleanTitle}|${cleanWifi}`;
+    const fullBytes = utf8ByteLength(fullWithWifi);
+    if (fullBytes <= payloadBudget) {
+      return {
+        byteCount: FIXED_NDEF_OVERHEAD + fullBytes,
+        wifiSsidIncluded: cleanWifi,
+        wifiOmittedDueToSpace: false,
+      };
+    }
+
+    // 2. Gently trim overly long home/title while preserving full Wi-Fi SSID
+    const wifiBytes = utf8ByteLength(cleanWifi);
+    const remainingForNames = payloadBudget - prefixBytes - 2 - wifiBytes; // 2x '|'
+    if (remainingForNames >= 14) {
+      const homeBudget = Math.max(6, Math.min(utf8ByteLength(cleanHome), Math.floor(remainingForNames * 0.45)));
+      const titleBudget = Math.max(8, remainingForNames - homeBudget);
+      const trimmedHome = trimToMaxUtf8Bytes(cleanHome, homeBudget);
+      const trimmedTitle = trimToMaxUtf8Bytes(cleanTitle, titleBudget);
+      const fitted = `${prefix}${trimmedHome}|${trimmedTitle}|${cleanWifi}`;
+      const fittedBytes = utf8ByteLength(fitted);
+      if (trimmedHome.length >= 6 && trimmedTitle.length >= 8 && fittedBytes <= payloadBudget) {
+        return {
+          byteCount: FIXED_NDEF_OVERHEAD + fittedBytes,
+          wifiSsidIncluded: cleanWifi,
+          wifiOmittedDueToSpace: false,
+        };
+      }
+    }
+  }
+
+  // 3. Omit Wi-Fi cleanly when NTAG213 space is too tight (no corrupted SSID)
+  const remainingWithoutWifi = Math.max(12, payloadBudget - prefixBytes - 2);
+  const homeBudget = Math.max(6, Math.min(utf8ByteLength(cleanHome), Math.floor(remainingWithoutWifi * 0.45)));
+  const titleBudget = Math.max(6, remainingWithoutWifi - homeBudget);
+  const finalHome = trimToMaxUtf8Bytes(cleanHome, homeBudget);
+  const finalTitle = trimToMaxUtf8Bytes(cleanTitle, titleBudget);
+  const payload = `${prefix}${finalHome}|${finalTitle}|`;
+  return {
+    byteCount: Math.min(MAX_NTAG213_BYTES, FIXED_NDEF_OVERHEAD + utf8ByteLength(payload)),
+    wifiSsidIncluded: null,
+    wifiOmittedDueToSpace: Boolean(cleanWifi),
+  };
 }
 
 export function useLeavingCheckState() {
@@ -551,6 +668,25 @@ export function useLeavingCheckState() {
       const targetHome = homesRef.current.find((h) => h.id === homeId);
       if (!targetHome) return;
 
+      const prevPrimary = targetHome.wifiSsids[0] ?? null;
+      const filteredTarget = targetHome.wifiSsids.filter(
+        (s) => s.toLowerCase() !== cleanSsid.toLowerCase()
+      );
+      const nextTargetSsids = [...filteredTarget, cleanSsid];
+      const nextPrimary = nextTargetSsids[0] ?? null;
+      const primaryChanged = prevPrimary !== nextPrimary;
+
+      const affectedHomeIds = new Set<string>();
+      if (primaryChanged) affectedHomeIds.add(homeId);
+      for (const home of homesRef.current) {
+        if (
+          home.id !== homeId &&
+          home.wifiSsids[0]?.toLowerCase() === cleanSsid.toLowerCase()
+        ) {
+          affectedHomeIds.add(home.id);
+        }
+      }
+
       setHomes((prev) =>
         prev.map((home) => {
           const filtered = home.wifiSsids.filter(
@@ -567,8 +703,35 @@ export function useLeavingCheckState() {
           return { ...home, wifiSsids: filtered };
         })
       );
-      showSnackbar(i18nRef.current.t('snackbar.wifi_saved', { ssid: cleanSsid }));
-      appendLog('wifi', `Heim-WLAN „${cleanSsid}“ zu „${targetHome.name}“ hinzugefügt`);
+
+      let linkedCount = 0;
+      if (affectedHomeIds.size > 0) {
+        linkedCount = itemsRef.current.filter(
+          (item) => affectedHomeIds.has(item.homeId) && item.nfcTagUid !== null
+        ).length;
+        if (linkedCount > 0) {
+          setAllItems((prev) =>
+            prev.map((item) =>
+              affectedHomeIds.has(item.homeId) && item.nfcTagUid
+                ? { ...item, needsTagRewrite: true, tagWifiOmittedForSpace: false }
+                : item
+            )
+          );
+        }
+      }
+
+      showSnackbar(
+        i18nRef.current.t(
+          linkedCount > 0 ? 'snackbar.wifi_saved_tags_hint' : 'snackbar.wifi_saved',
+          { ssid: cleanSsid }
+        )
+      );
+      appendLog(
+        'wifi',
+        linkedCount > 0
+          ? `Heim-WLAN „${cleanSsid}“ zu „${targetHome.name}“ hinzugefügt (${linkedCount} NFC-Tag(s) zum Aktualisieren vorgemerkt)`
+          : `Heim-WLAN „${cleanSsid}“ zu „${targetHome.name}“ hinzugefügt`
+      );
     },
     [appendLog, showSnackbar]
   );
@@ -577,18 +740,36 @@ export function useLeavingCheckState() {
     (homeId: string, ssid: string) => {
       const targetHome = homesRef.current.find((h) => h.id === homeId);
       if (!targetHome) return;
+      const prevPrimary = targetHome.wifiSsids[0] ?? null;
+      const remaining = targetHome.wifiSsids.filter(
+        (s) => s.toLowerCase() !== ssid.toLowerCase()
+      );
+      const nextPrimary = remaining[0] ?? null;
+      const primaryChanged = prevPrimary !== nextPrimary;
+
       setHomes((prev) =>
         prev.map((home) => {
           if (home.id !== homeId) return home;
-          const remaining = home.wifiSsids.filter((s) => s.toLowerCase() !== ssid.toLowerCase());
+          const next = home.wifiSsids.filter((s) => s.toLowerCase() !== ssid.toLowerCase());
           return {
             ...home,
-            wifiSsids: remaining,
-            wasAwayFromWifi: remaining.length === 0 ? false : home.wasAwayFromWifi,
-            leftWifiTimestamp: remaining.length === 0 ? null : home.leftWifiTimestamp,
+            wifiSsids: next,
+            wasAwayFromWifi: next.length === 0 ? false : home.wasAwayFromWifi,
+            leftWifiTimestamp: next.length === 0 ? null : home.leftWifiTimestamp,
           };
         })
       );
+
+      if (primaryChanged) {
+        setAllItems((prev) =>
+          prev.map((item) =>
+            item.homeId === homeId && item.nfcTagUid
+              ? { ...item, needsTagRewrite: true, tagWifiOmittedForSpace: false }
+              : item
+          )
+        );
+      }
+
       showSnackbar(i18nRef.current.t('snackbar.wifi_removed', { ssid }));
       appendLog('wifi', `WLAN „${ssid}“ von „${targetHome.name}“ entfernt`);
     },
@@ -700,9 +881,12 @@ export function useLeavingCheckState() {
                 ...item,
                 nfcTagUid: null,
                 nfcTagProgrammed: false,
+                tagVersion: undefined,
                 needsTagRewrite: false,
                 writtenHomeName: null,
                 writtenItemTitle: null,
+                writtenWifiSsid: null,
+                tagWifiOmittedForSpace: false,
               }
             : item
         )
@@ -750,7 +934,7 @@ export function useLeavingCheckState() {
       });
       appendLog(
         'check',
-        `Punkt „${trimmed}“ (${home.name}) angelegt & für NFC-v2-Schreiben ausgewählt`
+        `Punkt „${trimmed}“ (${home.name}) angelegt & für NFC-v3-Schreiben ausgewählt`
       );
     },
     [appendLog]
@@ -790,11 +974,13 @@ export function useLeavingCheckState() {
         const targetHome =
           homesRef.current.find((h) => h.id === targetItem?.homeId) ?? homesRef.current[0];
         const finalTitle = targetItem?.title ?? writeState.itemTitle;
-        const byteCount = estimateNdefV2ByteCount(
+        const primaryWifi = targetHome.wifiSsids[0] ?? null;
+        const built = buildSimulatedNdefV3(
           writeState.itemId,
           targetHome.shareKey,
           targetHome.name,
-          finalTitle
+          finalTitle,
+          primaryWifi
         );
 
         setAllItems((prev) =>
@@ -804,9 +990,12 @@ export function useLeavingCheckState() {
                 ...item,
                 nfcTagUid: normalizedUid,
                 nfcTagProgrammed: true,
+                tagVersion: 3,
                 needsTagRewrite: false,
                 writtenHomeName: targetHome.name,
                 writtenItemTitle: finalTitle,
+                writtenWifiSsid: built.wifiSsidIncluded,
+                tagWifiOmittedForSpace: built.wifiOmittedDueToSpace,
               };
             }
             if (item.nfcTagUid?.toUpperCase() === normalizedUid) {
@@ -814,9 +1003,12 @@ export function useLeavingCheckState() {
                 ...item,
                 nfcTagUid: null,
                 nfcTagProgrammed: false,
+                tagVersion: undefined,
                 needsTagRewrite: false,
                 writtenHomeName: null,
                 writtenItemTitle: null,
+                writtenWifiSsid: null,
+                tagWifiOmittedForSpace: false,
               };
             }
             return item;
@@ -827,15 +1019,34 @@ export function useLeavingCheckState() {
         if (wasRewritePrompt) {
           setPendingTagRewrite(null);
           setNfcWriteState({ status: 'idle' });
-          showSnackbar(
-            i18nRef.current.t('snackbar.nfc_tag_updated', {
-              title: finalTitle,
-              home: targetHome.name,
-            })
-          );
+          if (built.wifiSsidIncluded) {
+            showSnackbar(
+              i18nRef.current.t('snackbar.nfc_tag_updated_wifi', {
+                title: finalTitle,
+                home: targetHome.name,
+                ssid: built.wifiSsidIncluded,
+              })
+            );
+          } else if (built.wifiOmittedDueToSpace) {
+            showSnackbar(
+              i18nRef.current.t('snackbar.nfc_tag_updated_no_wifi_space', {
+                title: finalTitle,
+                home: targetHome.name,
+              })
+            );
+          } else {
+            showSnackbar(
+              i18nRef.current.t('snackbar.nfc_tag_updated', {
+                title: finalTitle,
+                home: targetHome.name,
+              })
+            );
+          }
           appendLog(
             'nfc',
-            `NFC-Tag (${normalizedUid}) erfolgreich auf „${finalTitle}“ (${targetHome.name}) neu beschrieben (${byteCount} Bytes)`
+            `NFC-Tag (${normalizedUid}) auf v3 für „${finalTitle}“ (${targetHome.name}${
+              built.wifiSsidIncluded ? ` · WLAN ${built.wifiSsidIncluded}` : ''
+            }) aktualisiert (${built.byteCount} Bytes)`
           );
         } else {
           setNfcWriteState({
@@ -843,17 +1054,38 @@ export function useLeavingCheckState() {
             itemTitle: finalTitle,
             homeName: targetHome.name,
             tagUidHex: normalizedUid,
-            byteCount,
+            byteCount: built.byteCount,
+            wifiSsidIncluded: built.wifiSsidIncluded,
+            wifiOmittedDueToSpace: built.wifiOmittedDueToSpace,
           });
-          showSnackbar(
-            i18nRef.current.t('snackbar.nfc_written', {
-              title: finalTitle,
-              home: targetHome.name,
-            })
-          );
+          if (built.wifiSsidIncluded) {
+            showSnackbar(
+              i18nRef.current.t('snackbar.nfc_written_wifi', {
+                title: finalTitle,
+                home: targetHome.name,
+                ssid: built.wifiSsidIncluded,
+              })
+            );
+          } else if (built.wifiOmittedDueToSpace) {
+            showSnackbar(
+              i18nRef.current.t('snackbar.nfc_written_no_wifi_space', {
+                title: finalTitle,
+                home: targetHome.name,
+              })
+            );
+          } else {
+            showSnackbar(
+              i18nRef.current.t('snackbar.nfc_written', {
+                title: finalTitle,
+                home: targetHome.name,
+              })
+            );
+          }
           appendLog(
             'nfc',
-            `Tag (${normalizedUid}) im Offline-v2-Format (${byteCount} Bytes) + AAR für „${finalTitle}“ (${targetHome.name}) beschrieben`
+            `Tag (${normalizedUid}) im v3-Format (${built.byteCount} Bytes) + AAR für „${finalTitle}“ (${targetHome.name}${
+              built.wifiSsidIncluded ? ` · WLAN ${built.wifiSsidIncluded}` : ''
+            }) beschrieben`
           );
         }
         return;
@@ -867,25 +1099,55 @@ export function useLeavingCheckState() {
 
       triggerHapticFeedback();
 
-      // 1. Offline-v2 Partner-Tag auflösen (inkl. automatischer Namens-Übernahme & Neubeschreiben-Prüfung)
+      // 1. Offline-v3 / v2 Partner- oder Fremdwohnungs-Tag auflösen
       if (payload) {
+        const payloadVersion = payload.version ?? 3;
+        const payloadWifi = payload.wifiSsid?.trim() || null;
+        const isLegacyKey = isLegacySharedHomeKey(payload.homeShareKey);
+        const outdatedTagFormat = payloadVersion < 3 || isLegacyKey;
+
         let updatedHomes = currentHomes;
         let createdHome = false;
-        let targetHome =
-          currentHomes.find(
+        let wifiAddedToHome: string | null = null;
+
+        // WICHTIG: Niemals anhand eines gleichen Namens (z.B. „Mein Zuhause“) mit einer
+        // fremden Wohnung kollidieren! Match nur über eindeutigen shareKey, bekannte UID
+        // oder identisches Heim-WLAN.
+        const existingItemByUid = currentItems.find(
+          (item) => item.nfcTagUid?.toUpperCase() === normalizedUid
+        );
+
+        let targetHome: HomeProfile | undefined;
+        if (!isLegacyKey) {
+          targetHome = currentHomes.find(
             (h) => h.shareKey.toLowerCase() === payload.homeShareKey.toLowerCase()
-          ) ??
-          currentHomes.find((h) => h.name.toLowerCase() === payload.homeName.toLowerCase()) ??
-          currentHomes.find((h) =>
-            (h.previousNames ?? []).some((prevName) => matchesTagField(payload.homeName, prevName))
           );
+        }
+        if (!targetHome && existingItemByUid) {
+          targetHome = currentHomes.find((h) => h.id === existingItemByUid.homeId);
+        }
+        if (!targetHome && payloadWifi) {
+          targetHome = currentHomes.find((h) => matchesHomeWifi(h, payloadWifi));
+        }
 
         if (!targetHome) {
+          const safeHomeName = disambiguateHomeName(
+            payload.homeName,
+            payloadWifi,
+            currentHomes
+          );
+          const wifiAlreadyClaimed =
+            payloadWifi !== null &&
+            currentHomes.some((h) => matchesHomeWifi(h, payloadWifi));
+          const initialSsids = payloadWifi && !wifiAlreadyClaimed ? [payloadWifi] : [];
+          if (initialSsids.length > 0) {
+            wifiAddedToHome = initialSsids[0];
+          }
           targetHome = {
             id: createId(),
-            shareKey: payload.homeShareKey,
-            name: payload.homeName,
-            wifiSsids: [],
+            shareKey: isLegacyKey ? createShareKey() : payload.homeShareKey,
+            name: safeHomeName,
+            wifiSsids: initialSsids,
             wasAwayFromWifi: false,
             leftWifiTimestamp: null,
             lastAutoResetTimestamp: null,
@@ -893,6 +1155,19 @@ export function useLeavingCheckState() {
           updatedHomes = [...currentHomes, targetHome];
           createdHome = true;
           setHomes(updatedHomes);
+        } else if (payloadWifi && !matchesHomeWifi(targetHome, payloadWifi)) {
+          const claimedByOther = updatedHomes.some(
+            (h) => h.id !== targetHome!.id && matchesHomeWifi(h, payloadWifi)
+          );
+          if (!claimedByOther) {
+            targetHome = {
+              ...targetHome,
+              wifiSsids: [...targetHome.wifiSsids, payloadWifi],
+            };
+            updatedHomes = updatedHomes.map((h) => (h.id === targetHome!.id ? targetHome! : h));
+            wifiAddedToHome = payloadWifi;
+            setHomes(updatedHomes);
+          }
         }
 
         const existingInHome =
@@ -917,21 +1192,37 @@ export function useLeavingCheckState() {
           const tagItemIsKnownOld = (existingInHome.previousTitles ?? []).some((prevTitle) =>
             matchesTagField(payload.itemTitle, prevTitle)
           );
+          const currentPrimaryWifi = targetHome.wifiSsids[0] ?? null;
+          const wifiDiffers =
+            (payloadWifi ?? '').toLowerCase() !== (currentPrimaryWifi ?? '').toLowerCase() &&
+            !(
+              existingInHome.tagWifiOmittedForSpace &&
+              payloadWifi === null &&
+              currentPrimaryWifi !== null
+            );
 
           let finalHome = targetHome;
           let finalTitle = existingInHome.title;
           let finalPrevTitles = existingInHome.previousTitles ?? [];
           let finalNeedsRewrite = Boolean(existingInHome.needsTagRewrite);
-          let syncedFromTag = false;
+          let syncedFromTag = Boolean(wifiAddedToHome);
           let outdatedHomeName: string | null = null;
           let outdatedItemTitle: string | null = null;
+          let wifiUpdateNeeded = false;
 
-          if (!homeNameDiffers && !itemTitleDiffers) {
+          if (!homeNameDiffers && !itemTitleDiffers && !outdatedTagFormat && !wifiDiffers) {
             finalNeedsRewrite = false;
-          } else if (existingInHome.needsTagRewrite || tagHomeIsKnownOld || tagItemIsKnownOld) {
+          } else if (
+            outdatedTagFormat ||
+            existingInHome.needsTagRewrite ||
+            tagHomeIsKnownOld ||
+            tagItemIsKnownOld ||
+            wifiDiffers
+          ) {
             finalNeedsRewrite = true;
             outdatedHomeName = homeNameDiffers ? payload.homeName : null;
             outdatedItemTitle = itemTitleDiffers ? payload.itemTitle : null;
+            wifiUpdateNeeded = wifiDiffers;
           } else {
             // Tag was updated on another phone -> automatically adopt new local names!
             if (homeNameDiffers) {
@@ -975,18 +1266,23 @@ export function useLeavingCheckState() {
                     lastCheckedTimestamp: now,
                     nfcTagUid: normalizedUid,
                     nfcTagProgrammed: true,
+                    tagVersion: payloadVersion,
                     needsTagRewrite: finalNeedsRewrite,
                     writtenHomeName: payload.homeName,
                     writtenItemTitle: payload.itemTitle,
+                    writtenWifiSsid: payloadWifi,
                   }
                 : item.nfcTagUid?.toUpperCase() === normalizedUid
                   ? {
                       ...item,
                       nfcTagUid: null,
                       nfcTagProgrammed: false,
+                      tagVersion: undefined,
                       needsTagRewrite: false,
                       writtenHomeName: null,
                       writtenItemTitle: null,
+                      writtenWifiSsid: null,
+                      tagWifiOmittedForSpace: false,
                     }
                   : item
             )
@@ -1001,6 +1297,10 @@ export function useLeavingCheckState() {
               tagUidHex: normalizedUid,
               outdatedTagHomeName: outdatedHomeName,
               outdatedTagItemTitle: outdatedItemTitle,
+              outdatedTagFormat,
+              outdatedTagWifiSsid: payloadWifi,
+              wifiUpdateNeeded,
+              targetWifiSsid: finalHome.wifiSsids[0] ?? null,
             });
             setNfcWriteState({
               status: 'ready',
@@ -1010,7 +1310,7 @@ export function useLeavingCheckState() {
             });
             appendLog(
               'nfc',
-              `Veralteter v2-Tag (${normalizedUid}) abgehakt → Dialog zum sofortigen Neubeschreiben geöffnet`
+              `Veralteter Tag (${normalizedUid}) abgehakt → Dialog zum sofortigen v3-Upgrade geöffnet`
             );
           } else if (syncedFromTag) {
             showSnackbar(
@@ -1021,7 +1321,7 @@ export function useLeavingCheckState() {
             );
             appendLog(
               'nfc',
-              `Aktualisierter Partner-Tag (${normalizedUid}) → abgehakt & neuen Namen „${finalTitle}“ (${finalHome.name}) automatisch übernommen`
+              `Aktualisierter Partner-Tag (${normalizedUid}) → abgehakt & Daten („${finalTitle}“ · ${finalHome.name}) automatisch übernommen`
             );
           } else {
             showSnackbar(
@@ -1032,7 +1332,7 @@ export function useLeavingCheckState() {
             );
             appendLog(
               'nfc',
-              `Offline-v2-Tag (${normalizedUid}) → Zuhause „${finalHome.name}“ aktiviert & „${finalTitle}“ abgehakt`
+              `Offline-v3-Tag (${normalizedUid}) → Zuhause „${finalHome.name}“ aktiviert & „${finalTitle}“ abgehakt`
             );
           }
         } else {
@@ -1042,29 +1342,64 @@ export function useLeavingCheckState() {
             title: payload.itemTitle,
             nfcTagUid: normalizedUid,
             nfcTagProgrammed: true,
-            needsTagRewrite: false,
+            tagVersion: payloadVersion,
+            needsTagRewrite: outdatedTagFormat,
             writtenHomeName: payload.homeName,
             writtenItemTitle: payload.itemTitle,
+            writtenWifiSsid: payloadWifi,
             isChecked: true,
             lastCheckedTimestamp: now,
           };
           setAllItems((prev) => [...prev, created]);
-          showSnackbar(
-            createdHome
-              ? i18nRef.current.t('snackbar.nfc_shared_created_home', {
-                  home: targetHome.name,
-                  title: created.title,
-                })
-              : i18nRef.current.t('snackbar.nfc_shared_created_item', {
-                  title: created.title,
-                  home: targetHome.name,
-                })
-          );
+
+          if (outdatedTagFormat) {
+            setPendingTagRewrite({
+              itemId: created.id,
+              itemTitle: created.title,
+              homeId: targetHome.id,
+              homeName: targetHome.name,
+              tagUidHex: normalizedUid,
+              outdatedTagHomeName: null,
+              outdatedTagItemTitle: null,
+              outdatedTagFormat: true,
+              outdatedTagWifiSsid: payloadWifi,
+              wifiUpdateNeeded: Boolean(targetHome.wifiSsids[0] && !payloadWifi),
+              targetWifiSsid: targetHome.wifiSsids[0] ?? null,
+            });
+            setNfcWriteState({
+              status: 'ready',
+              itemId: created.id,
+              itemTitle: created.title,
+              homeName: targetHome.name,
+            });
+          } else {
+            showSnackbar(
+              createdHome
+                ? wifiAddedToHome
+                  ? i18nRef.current.t('snackbar.nfc_shared_created_home_wifi', {
+                      home: targetHome.name,
+                      title: created.title,
+                      ssid: wifiAddedToHome,
+                    })
+                  : i18nRef.current.t('snackbar.nfc_shared_created_home', {
+                      home: targetHome.name,
+                      title: created.title,
+                    })
+                : i18nRef.current.t('snackbar.nfc_shared_created_item', {
+                    title: created.title,
+                    home: targetHome.name,
+                  })
+            );
+          }
           appendLog(
             'nfc',
-            `Partner-Tag (${normalizedUid}) offline dekodiert → ${
-              createdHome ? `Zuhause „${targetHome.name}“ + ` : ''
-            }„${created.title}“ angelegt & bestätigt (ohne Umbenennen-Dialog)`
+            `Fremd-Tag (${normalizedUid}) offline dekodiert → ${
+              createdHome
+                ? `neues Zuhause „${targetHome.name}“${
+                    wifiAddedToHome ? ` (WLAN „${wifiAddedToHome}“)` : ''
+                  } + `
+                : ''
+            }„${created.title}“ angelegt & abgehakt`
           );
         }
         return;
@@ -1090,12 +1425,30 @@ export function useLeavingCheckState() {
           )
         );
 
+        const outdatedTagFormat =
+          !existing.nfcTagProgrammed || (existing.tagVersion ?? 2) < 3;
         const writtenHome = existing.writtenHomeName ?? targetHome.name;
         const writtenTitle = existing.writtenItemTitle ?? existing.title;
+        const writtenWifi = existing.writtenWifiSsid ?? null;
+        const currentPrimaryWifi = targetHome.wifiSsids[0] ?? null;
+
         const homeNameDiffers = !matchesTagField(writtenHome, targetHome.name);
         const itemTitleDiffers = !matchesTagField(writtenTitle, existing.title);
+        const wifiUpdateNeeded =
+          (writtenWifi ?? '').toLowerCase() !== (currentPrimaryWifi ?? '').toLowerCase() &&
+          !(
+            existing.tagWifiOmittedForSpace &&
+            writtenWifi === null &&
+            currentPrimaryWifi !== null
+          );
 
-        if (existing.needsTagRewrite || homeNameDiffers || itemTitleDiffers) {
+        if (
+          existing.needsTagRewrite ||
+          outdatedTagFormat ||
+          homeNameDiffers ||
+          itemTitleDiffers ||
+          wifiUpdateNeeded
+        ) {
           setPendingTagRewrite({
             itemId: existing.id,
             itemTitle: existing.title,
@@ -1104,6 +1457,10 @@ export function useLeavingCheckState() {
             tagUidHex: normalizedUid,
             outdatedTagHomeName: homeNameDiffers ? writtenHome : null,
             outdatedTagItemTitle: itemTitleDiffers ? writtenTitle : null,
+            outdatedTagFormat,
+            outdatedTagWifiSsid: writtenWifi,
+            wifiUpdateNeeded,
+            targetWifiSsid: currentPrimaryWifi,
           });
           setNfcWriteState({
             status: 'ready',
@@ -1113,7 +1470,9 @@ export function useLeavingCheckState() {
           });
           appendLog(
             'nfc',
-            `Sticker (${normalizedUid}) abgehakt → älterer Name erkannt, Schreibmodus im Hinweis-Dialog aktiviert`
+            `Sticker (${normalizedUid}) abgehakt → Update auf v3${
+              currentPrimaryWifi ? ` (+ WLAN „${currentPrimaryWifi}“)` : ''
+            } im Hinweis-Dialog bereit`
           );
         } else {
           const homeTag = currentHomes.length > 1 ? ` (${targetHome.name})` : '';

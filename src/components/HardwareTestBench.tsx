@@ -110,14 +110,15 @@ export function HardwareTestBench({
     { label: 'Café-WLAN (Fremd)', ssid: 'Cafe-Guest-5G' },
   ];
 
-  const handleSimulatePartnerTag = () => {
-    const partnerHome = homes.find((h) => h.id !== activeHome.id) ?? activeHome;
+  const handleSimulateForeignApartmentTag = () => {
     onSimulateNfcScan('04:FA:19:77:2C:88:80', {
       fromClosedApp: true,
       sharedPayload: {
-        homeShareKey: partnerHome.shareKey,
-        homeName: partnerHome.name,
+        version: 3,
+        homeShareKey: 'eltern77',
+        homeName: 'Bei Eltern',
         itemTitle: 'Bügeleisen aus',
+        wifiSsid: 'Telekom-Eltern-5G',
       },
     });
   };
@@ -137,9 +138,11 @@ export function HardwareTestBench({
     onSimulateNfcScan(sampleItem.nfcTagUid, {
       fromClosedApp: true,
       sharedPayload: {
+        version: 3,
         homeShareKey: targetHome.shareKey,
         homeName: nextHomeName,
         itemTitle: nextItemTitle,
+        wifiSsid: targetHome.wifiSsids[0] ?? null,
       },
     });
   };
@@ -164,7 +167,7 @@ export function HardwareTestBench({
             </h2>
             <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
               Tippe Sticker aus jedem Zuhause an (wechselt automatisch ins richtige Zuhause),
-              beschreibe neue Tags im v2-Format oder teste einen Partner-Tag.
+              beschreibe Tags im v3-Format (inkl. Heim-WLAN) oder scanne einen fremden Wohnungs-Tag.
             </p>
           </div>
           {webNfcSupported && (
@@ -185,9 +188,9 @@ export function HardwareTestBench({
               <strong>
                 Schreibmodus aktiv für „{nfcWriteState.itemTitle}“ ({nfcWriteState.homeName}):
               </strong>{' '}
-              Klicke unten auf <em>Leeren NFC-Sticker dranhalten</em> oder einen vorhandenen
-              Sticker, um NDEF v2 + AAR (<code className="font-mono">com.leavingcheck.app</code>)
-              zu schreiben.
+              Klicke unten auf <em>Leeren NFC-Sticker beschreiben</em> oder einen vorhandenen
+              Sticker, um NDEF v3 (inkl. Heim-WLAN, falls Platz reicht) + AAR (
+              <code className="font-mono">com.leavingcheck.app</code>) zu schreiben.
             </div>
           )}
 
@@ -207,11 +210,11 @@ export function HardwareTestBench({
 
             <button
               type="button"
-              onClick={handleSimulatePartnerTag}
+              onClick={handleSimulateForeignApartmentTag}
               className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-xs font-medium text-blue-900 transition-colors hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-100 dark:hover:bg-blue-950"
             >
               <Users className="h-4 w-4" />
-              <span>Partner-Tag (v2) scannen</span>
+              <span>Fremde Wohnung (v3 + WLAN) scannen</span>
             </button>
 
             {linkedItems.length > 0 && (
@@ -289,9 +292,17 @@ export function HardwareTestBench({
                           <span>{homeLabel}</span>
                           <span aria-hidden="true"> · </span>
                           <span className="font-mono">{item.nfcTagUid}</span>
-                          {item.nfcTagProgrammed ? ' · v2+AAR' : ''}
+                          {item.nfcTagProgrammed
+                            ? item.tagVersion === 3
+                              ? item.writtenWifiSsid
+                                ? ` · v3 + WLAN (${item.writtenWifiSsid})`
+                                : ' · v3+AAR'
+                              : ' · v2 (Update empfohlen)'
+                            : ' · nur UID (Update empfohlen)'}
                         </div>
-                        {item.needsTagRewrite && (
+                        {(item.needsTagRewrite ||
+                          !item.nfcTagProgrammed ||
+                          (item.tagVersion ?? 2) < 3) && (
                           <div className="truncate text-[11px] font-medium text-amber-700 dark:text-amber-400">
                             {i18n.t('nfc.row_needs_rewrite')}
                           </div>
@@ -573,7 +584,7 @@ export function HardwareTestBench({
         {activityLog.length === 0 ? (
           <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">
             Noch keine Aktionen protokolliert. Wechsle oben ins WLAN „Vodafone-Julia (Bei
-            Freundin)“, tippe einen NFC-Sticker an oder teste „Partner-Tag (v2) scannen“.
+            Freundin)“, tippe einen NFC-Sticker an oder teste „Fremde Wohnung (v3 + WLAN) scannen“.
           </p>
         ) : (
           <ul className="mt-3 divide-y divide-slate-100 dark:divide-slate-800">
@@ -599,8 +610,8 @@ export function HardwareTestBench({
         <div className="mt-4 flex items-center gap-2 border-t border-slate-100 pt-3.5 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
           <Smartphone className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
           <span>
-            Diese Vorschau bildet die exakte Mehr-Zuhause- &amp; NFC-v2-Logik des Kotlin-Projekts
-            ab.
+            Diese Vorschau bildet die exakte Mehr-Zuhause- &amp; NFC-v3-Logik (inkl. Heim-WLAN) des
+            Kotlin-Projekts ab.
           </span>
         </div>
       </section>

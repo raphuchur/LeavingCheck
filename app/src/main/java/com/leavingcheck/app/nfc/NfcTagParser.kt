@@ -12,7 +12,8 @@ data class LeavingCheckNfcPayload(
     val itemIdOrPrefix: String,
     val homeShareKey: String? = null,
     val homeName: String? = null,
-    val itemTitle: String? = null
+    val itemTitle: String? = null,
+    val wifiSsid: String? = null
 )
 
 data class ParsedNfcTag(
@@ -61,13 +62,36 @@ object NfcTagParser {
     }
 
     /**
-     * Dekodiert sowohl das kompakte Offline-Format v2:
+     * Decodes compact Offline format v3:
+     *   3|<itemId6>|<homeShareKey8>|<homeName>|<itemTitle>|<wifiSsid>
+     * as well as legacy v2:
      *   2|<itemId8>|<homeShareKey8>|<homeName>|<itemTitle>
-     * als auch bestehende v1-Tags (reine Prüfpunkt-ID).
+     * and v1 (item ID only).
      */
     fun parsePayloadString(raw: String): LeavingCheckNfcPayload? {
         val trimmed = raw.trim()
         if (trimmed.isEmpty()) return null
+
+        if (trimmed.startsWith("3|")) {
+            val parts = trimmed.split("|", limit = 6)
+            if (parts.size >= 5) {
+                val itemPrefix = parts[1].trim()
+                val homeKey = parts[2].trim().takeIf { it.isNotEmpty() }
+                val homeName = parts[3].trim().takeIf { it.isNotEmpty() }
+                val itemTitle = parts[4].trim().takeIf { it.isNotEmpty() }
+                val wifiSsid = parts.getOrNull(5)?.trim()?.takeIf { it.isNotEmpty() }
+                if (itemPrefix.isNotEmpty() || itemTitle != null) {
+                    return LeavingCheckNfcPayload(
+                        version = 3,
+                        itemIdOrPrefix = itemPrefix,
+                        homeShareKey = homeKey,
+                        homeName = homeName,
+                        itemTitle = itemTitle,
+                        wifiSsid = wifiSsid
+                    )
+                }
+            }
+        }
 
         if (trimmed.startsWith("2|")) {
             val parts = trimmed.split("|", limit = 5)

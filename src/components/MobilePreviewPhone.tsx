@@ -566,7 +566,11 @@ export function MobilePreviewPhone({
                                   title={`NFC-UID: ${item.nfcTagUid}`}
                                 >
                                   <Nfc className="h-3.5 w-3.5" aria-hidden="true" />
-                                  <span>{item.nfcTagProgrammed ? 'NFC v2' : 'NFC'}</span>
+                                  <span>
+                                    {item.nfcTagProgrammed
+                                      ? `NFC v${item.tagVersion ?? 3}`
+                                      : 'NFC'}
+                                  </span>
                                 </span>
                               </>
                             )}
@@ -700,6 +704,13 @@ export function MobilePreviewPhone({
                       uidPrefix: `UID ${nfcWriteState.tagUidHex} · `,
                       home: nfcWriteState.homeName,
                       bytes: nfcWriteState.byteCount,
+                      wifiSuffix: nfcWriteState.wifiSsidIncluded
+                        ? i18n.t('nfc.success_wifi_included', {
+                            ssid: nfcWriteState.wifiSsidIncluded,
+                          })
+                        : nfcWriteState.wifiOmittedDueToSpace
+                          ? i18n.t('nfc.success_wifi_omitted')
+                          : '',
                     })}
                   </p>
                 </div>
@@ -1015,9 +1026,14 @@ export function MobilePreviewPhone({
               {i18n.t('dialog.rewrite_tag_desc')}
             </p>
 
-            {(pendingTagRewrite.outdatedTagHomeName ||
-              pendingTagRewrite.outdatedTagItemTitle) && (
+            {(pendingTagRewrite.outdatedTagFormat ||
+              pendingTagRewrite.outdatedTagHomeName ||
+              pendingTagRewrite.outdatedTagItemTitle ||
+              pendingTagRewrite.wifiUpdateNeeded) && (
               <div className="mt-3 space-y-1 rounded-xl bg-slate-100 px-3.5 py-2.5 text-xs font-medium text-slate-800 dark:bg-slate-800 dark:text-slate-200">
+                {pendingTagRewrite.outdatedTagFormat && (
+                  <div>{i18n.t('dialog.rewrite_tag_format_upgrade')}</div>
+                )}
                 {pendingTagRewrite.outdatedTagHomeName && (
                   <div>
                     {i18n.t('dialog.rewrite_tag_home_change', {
@@ -1032,6 +1048,24 @@ export function MobilePreviewPhone({
                       old: pendingTagRewrite.outdatedTagItemTitle,
                       new: pendingTagRewrite.itemTitle,
                     })}
+                  </div>
+                )}
+                {pendingTagRewrite.wifiUpdateNeeded && (
+                  <div>
+                    {pendingTagRewrite.outdatedTagWifiSsid && pendingTagRewrite.targetWifiSsid
+                      ? i18n.t('dialog.rewrite_tag_wifi_change', {
+                          old: pendingTagRewrite.outdatedTagWifiSsid,
+                          new: pendingTagRewrite.targetWifiSsid,
+                        })
+                      : pendingTagRewrite.targetWifiSsid
+                        ? i18n.t('dialog.rewrite_tag_wifi_add', {
+                            new: pendingTagRewrite.targetWifiSsid,
+                          })
+                        : pendingTagRewrite.outdatedTagWifiSsid
+                          ? i18n.t('dialog.rewrite_tag_wifi_remove', {
+                              old: pendingTagRewrite.outdatedTagWifiSsid,
+                            })
+                          : null}
                   </div>
                 )}
               </div>

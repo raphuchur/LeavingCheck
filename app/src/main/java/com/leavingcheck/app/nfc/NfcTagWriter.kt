@@ -13,22 +13,37 @@ import kotlinx.coroutines.withContext
 import java.io.IOException
 
 sealed interface NfcWriteResult {
-    data class Success(val tagUidHex: String?, val byteCount: Int) : NfcWriteResult
+    data class Success(
+        val tagUidHex: String?,
+        val byteCount: Int,
+        val wifiSsidIncluded: String? = null,
+        val wifiOmittedDueToSpace: Boolean = false
+    ) : NfcWriteResult
+
     data class Error(val message: String) : NfcWriteResult
 }
+
+private data class BuiltNdefPayload(
+    val message: NdefMessage,
+    val wifiSsidIncluded: String?,
+    val wifiOmittedDueToSpace: Boolean
+)
 
 object NfcTagWriter {
 
     private const val DEFAULT_NTAG213_MAX_BYTES = 137
 
     /**
-     * Beschreibt einen NFC-Tag mit:
-     * 1. Custom MIME-Record (application/vnd.com.leavingcheck.check) im kompakten Offline-Format v2:
-     *    2|<itemId8>|<homeShareKey8>|<homeName>|<itemTitle>
-     * 2. Android Application Record (AAR) für com.leavingcheck.app
+     * Writes an NFC tag with:
+     * 1. Custom MIME record (application/vnd.com.leavingcheck.check) in compact Offline v3 format:
+     *    3|<itemId6>|<homeShareKey8>|<homeName>|<itemTitle>|<wifiSsid>
+     * 2. Android Application Record (AAR) for com.leavingcheck.app
      *
-     * Passt die Namenslänge bei Bedarf dynamisch an die Tag-Kapazität an (z. B. NTAG213 mit 137 Bytes),
-     * damit auch zweite Geräte (z. B. Partner-Handy) Zuhause & Prüfpunkt-Namen 100 % offline erkennen.
+     * Capacity-aware Wi-Fi handling:
+     * - Stores the full, unmodified home Wi-Fi SSID whenever it fits inside the tag's NDEF limit
+     *   (always fits on NTAG215/216, and fits on NTAG213 for typical names + SSIDs).
+     * - Never truncates a Wi-Fi SSID (which would break matching); instead cleanly omits only the
+     *   Wi-Fi field on tight NTAG213 stickers while keeping home name and item title readable.
      */
     suspend fun writeCheckItemTag(
         tag: Tag,
@@ -36,6 +51,7 @@ object NfcTagWriter {
         itemTitle: String,
         homeShareKey: String,
         homeName: String,
+        homeWifiSsid: String? = null,
         strings: AppStrings,
         packageName: String = "com.leavingcheck.app"
     ): NfcWriteResult = withContext(Dispatchers.IO) {
@@ -49,15 +65,16 @@ object NfcTagWriter {
                     if (!ndef.isWritable) {
                         return@withContext NfcWriteResult.Error(strings["nfc.err_read_only"])
                     }
-                    val message = buildFittingMessage(
+                    val built = buildFittingMessage(
                         itemId = itemId,
                         itemTitle = itemTitle,
                         homeShareKey = homeShareKey,
                         homeName = homeName,
+                        homeWifiSsid = homeWifiSsid,
                         packageName = packageName,
                         maxBytes = ndef.maxSize
                     )
-                    val messageSize = message.toByteArray().size
+                    val messageSize = built.message.toByteArray().size
                     if (ndef.maxSize < messageSize) {
                         return@withContext NfcWriteResult.Error(
                             strings.format(
@@ -67,8 +84,13 @@ object NfcTagWriter {
                             )
                         )
                     }
-                    ndef.writeNdefMessage(message)
-                    return@withContext NfcWriteResult.Success(tagUidHex, messageSize)
+                    ndef.writeNdefMessage(built.message)
+                    return@withContext NfcWriteResult.Success(
+                        tagUidHex = tagUidHex,
+                        byteCount = messageSize,
+                        wifiSsidIncluded = built.wifiSsidIncluded,
+                        wifiOmittedDueToSpace = built.wifiOmittedDueToSpace
+                    )
                 } finally {
                     runCatching { ndef.close() }
                 }
@@ -78,16 +100,22 @@ object NfcTagWriter {
             if (formatable != null) {
                 formatable.connect()
                 try {
-                    val message = buildFittingMessage(
+                    val built = buildFittingMessage(
                         itemId = itemId,
                         itemTitle = itemTitle,
                         homeShareKey = homeShareKey,
                         homeName = homeName,
+                        homeWifiSsid = homeWifiSsid,
                         packageName = packageName,
                         maxBytes = DEFAULT_NTAG213_MAX_BYTES
                     )
-                    formatable.format(message)
-                    return@withContext NfcWriteResult.Success(tagUidHex, message.toByteArray().size)
+                    formatable.format(built.message)
+                    return@withContext NfcWriteResult.Success(
+                        tagUidHex = tagUidHex,
+                        byteCount = built.message.toByteArray().size,
+                        wifiSsidIncluded = built.wifiSsidIncluded,
+                        wifiOmittedDueToSpace = built.wifiOmittedDueToSpace
+                    )
                 } finally {
                     runCatching { formatable.close() }
                 }
@@ -110,15 +138,64 @@ object NfcTagWriter {
         itemTitle: String,
         homeShareKey: String,
         homeName: String,
+        homeWifiSsid: String?,
         packageName: String,
         maxBytes: Int
-    ): NdefMessage {
-        val shortItemId = itemId.replace("-", "").take(8).lowercase()
+    ): BuiltNdefPayload {
+        val shortItemId = itemId.replace("-", "").take(6).lowercase()
         val shortHomeKey = homeShareKey.replace("-", "").take(8).lowercase()
-        var safeHome = sanitizeField(homeName)
-        var safeTitle = sanitizeField(itemTitle)
+        val fullHome = sanitizeField(homeName)
+        val fullTitle = sanitizeField(itemTitle)
+        // Wi-Fi SSIDs are never truncated; skip if it contains pipe/newline or doesn't fit cleanly
+        val cleanWifi = homeWifiSsid
+            ?.trim()
+            ?.removeSurrounding("\"")
+            ?.takeIf { it.isNotEmpty() && !it.contains('|') && !it.contains('\n') }
 
-        var message = createMessage(shortItemId, shortHomeKey, safeHome, safeTitle, packageName)
+        if (cleanWifi != null) {
+            // 1. Try full home + full title + full Wi-Fi SSID
+            val fullWithWifi = createMessage(
+                shortItemId, shortHomeKey, fullHome, fullTitle, cleanWifi, packageName
+            )
+            if (fullWithWifi.toByteArray().size <= maxBytes) {
+                return BuiltNdefPayload(
+                    message = fullWithWifi,
+                    wifiSsidIncluded = cleanWifi,
+                    wifiOmittedDueToSpace = false
+                )
+            }
+
+            // 2. Try gentle trimming only on overly long home (>10) / title (>14) to keep full Wi-Fi
+            var trimmedHome = fullHome
+            var trimmedTitle = fullTitle
+            var candidate = fullWithWifi
+            while (candidate.toByteArray().size > maxBytes &&
+                (trimmedHome.length > 10 || trimmedTitle.length > 14)
+            ) {
+                if (trimmedTitle.length >= trimmedHome.length && trimmedTitle.length > 14) {
+                    trimmedTitle = trimmedTitle.dropLast(1).trimEnd()
+                } else if (trimmedHome.length > 10) {
+                    trimmedHome = trimmedHome.dropLast(1).trimEnd()
+                } else {
+                    break
+                }
+                candidate = createMessage(
+                    shortItemId, shortHomeKey, trimmedHome, trimmedTitle, cleanWifi, packageName
+                )
+            }
+            if (candidate.toByteArray().size <= maxBytes) {
+                return BuiltNdefPayload(
+                    message = candidate,
+                    wifiSsidIncluded = cleanWifi,
+                    wifiOmittedDueToSpace = false
+                )
+            }
+        }
+
+        // 3. Omit Wi-Fi cleanly and fit homeName + itemTitle inside maxBytes
+        var safeHome = fullHome
+        var safeTitle = fullTitle
+        var message = createMessage(shortItemId, shortHomeKey, safeHome, safeTitle, "", packageName)
         while (message.toByteArray().size > maxBytes && (safeHome.length > 6 || safeTitle.length > 8)) {
             if (safeTitle.length >= safeHome.length && safeTitle.length > 8) {
                 safeTitle = safeTitle.dropLast(1).trimEnd()
@@ -127,9 +204,13 @@ object NfcTagWriter {
             } else {
                 break
             }
-            message = createMessage(shortItemId, shortHomeKey, safeHome, safeTitle, packageName)
+            message = createMessage(shortItemId, shortHomeKey, safeHome, safeTitle, "", packageName)
         }
-        return message
+        return BuiltNdefPayload(
+            message = message,
+            wifiSsidIncluded = null,
+            wifiOmittedDueToSpace = cleanWifi != null
+        )
     }
 
     private fun sanitizeField(value: String): String =
@@ -140,9 +221,10 @@ object NfcTagWriter {
         shortHomeKey: String,
         homeName: String,
         itemTitle: String,
+        wifiSsid: String,
         packageName: String
     ): NdefMessage {
-        val payload = "2|$shortItemId|$shortHomeKey|$homeName|$itemTitle"
+        val payload = "3|$shortItemId|$shortHomeKey|$homeName|$itemTitle|$wifiSsid"
         val mimeRecord = NdefRecord.createMime(
             NfcTagParser.LEAVING_CHECK_MIME_TYPE,
             payload.toByteArray(Charsets.UTF_8)

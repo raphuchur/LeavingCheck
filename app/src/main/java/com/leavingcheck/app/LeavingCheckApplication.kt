@@ -30,8 +30,8 @@ class LeavingCheckApplication : Application() {
         updateManager = AppUpdateManager(this)
         HomeWifiWorkScheduler.schedule(this)
 
-        // Bereits installierte, abgebrochene oder über 24 Std. alte Update-APKs sofort aufräumen
         appScope.launch {
+            repository.ensureUniqueHomeShareKeys()
             updateManager.cleanupUnusedApks(BuildConfig.VERSION_NAME)
         }
     }

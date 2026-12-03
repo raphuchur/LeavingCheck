@@ -11,10 +11,10 @@ import com.leavingcheck.app.data.AppThemeMode
 import com.leavingcheck.app.data.AutoResetEvent
 import com.leavingcheck.app.data.CheckItem
 import com.leavingcheck.app.data.DEFAULT_HOME_ID
-import com.leavingcheck.app.data.DEFAULT_HOME_SHARE_KEY
 import com.leavingcheck.app.data.HomeProfile
 import com.leavingcheck.app.data.LeavingCheckRepository
 import com.leavingcheck.app.data.NfcScanResult
+import com.leavingcheck.app.data.generateHomeShareKey
 import com.leavingcheck.app.data.WifiEvaluationOutcome
 import com.leavingcheck.app.i18n.AppStrings
 import com.leavingcheck.app.i18n.LanguageOption
@@ -46,7 +46,9 @@ sealed interface NfcWriteStatus {
         val itemTitle: String,
         val homeName: String,
         val tagUidHex: String?,
-        val byteCount: Int
+        val byteCount: Int,
+        val wifiSsidIncluded: String? = null,
+        val wifiOmittedDueToSpace: Boolean = false
     ) : NfcWriteStatus
 
     data class Error(
@@ -64,15 +66,18 @@ sealed interface UpdateInstallAction {
 data class PendingTagRewrite(
     val item: CheckItem,
     val home: HomeProfile,
-    val outdatedTagHomeName: String?,
-    val outdatedTagItemTitle: String?
+    val outdatedTagFormat: Boolean = false,
+    val outdatedTagHomeName: String? = null,
+    val outdatedTagItemTitle: String? = null,
+    val outdatedTagWifiSsid: String? = null,
+    val wifiUpdateNeeded: Boolean = false
 )
 
 data class LeavingCheckUiState(
     val homes: List<HomeProfile> = listOf(
         HomeProfile(
             id = DEFAULT_HOME_ID,
-            shareKey = DEFAULT_HOME_SHARE_KEY,
+            shareKey = generateHomeShareKey(),
             name = "Mein Zuhause"
         )
     ),
@@ -211,8 +216,14 @@ class LeavingCheckViewModel(
     fun onAddWifiSsidToHome(homeId: String, ssid: String) {
         viewModelScope.launch {
             val clean = ssid.trim()
-            if (repository.addWifiSsidToHome(homeId, clean)) {
-                _snackbarMessages.tryEmit(strings().format("snackbar.wifi_saved", "ssid" to clean))
+            val outcome = repository.addWifiSsidToHome(homeId, clean)
+            if (outcome.added) {
+                val msgKey = if (outcome.markedTagCount > 0) {
+                    "snackbar.wifi_saved_tags_hint"
+                } else {
+                    "snackbar.wifi_saved"
+                }
+                _snackbarMessages.tryEmit(strings().format(msgKey, "ssid" to clean))
             }
         }
     }
@@ -313,38 +324,69 @@ class LeavingCheckViewModel(
                     itemTitle = targetItem.title,
                     homeShareKey = targetHome.shareKey,
                     homeName = targetHome.name,
+                    homeWifiSsid = targetHome.primaryWifiSsid,
                     strings = s,
                     packageName = packageName
                 )
             ) {
                 is NfcWriteResult.Success -> {
-                    repository.linkNfcTagToItem(targetItem.id, result.tagUidHex)
+                    repository.linkNfcTagToItem(
+                        itemId = targetItem.id,
+                        rawUid = result.tagUidHex,
+                        wifiOmittedForSpace = result.wifiOmittedDueToSpace
+                    )
                     onHapticTrigger()
                     val wasRewritePrompt = pendingTagRewrite.value?.item?.id == targetItem.id
                     if (wasRewritePrompt) {
                         pendingTagRewrite.value = null
                         nfcWriteStatus.value = NfcWriteStatus.Idle
-                        _snackbarMessages.tryEmit(
-                            s.format(
+                        val msg = when {
+                            result.wifiSsidIncluded != null -> s.format(
+                                "snackbar.nfc_tag_updated_wifi",
+                                "title" to targetItem.title,
+                                "home" to targetHome.name,
+                                "wifi" to result.wifiSsidIncluded
+                            )
+                            result.wifiOmittedDueToSpace -> s.format(
+                                "snackbar.nfc_tag_updated_no_wifi_space",
+                                "title" to targetItem.title,
+                                "home" to targetHome.name
+                            )
+                            else -> s.format(
                                 "snackbar.nfc_tag_updated",
                                 "title" to targetItem.title,
                                 "home" to targetHome.name
                             )
-                        )
+                        }
+                        _snackbarMessages.tryEmit(msg)
                     } else {
                         nfcWriteStatus.value = NfcWriteStatus.Success(
                             itemTitle = targetItem.title,
                             homeName = targetHome.name,
                             tagUidHex = result.tagUidHex,
-                            byteCount = result.byteCount
+                            byteCount = result.byteCount,
+                            wifiSsidIncluded = result.wifiSsidIncluded,
+                            wifiOmittedDueToSpace = result.wifiOmittedDueToSpace
                         )
-                        _snackbarMessages.tryEmit(
-                            s.format(
+                        val msg = when {
+                            result.wifiSsidIncluded != null -> s.format(
+                                "snackbar.nfc_written_wifi",
+                                "title" to targetItem.title,
+                                "home" to targetHome.name,
+                                "wifi" to result.wifiSsidIncluded
+                            )
+                            result.wifiOmittedDueToSpace -> s.format(
+                                "snackbar.nfc_written_no_wifi_space",
+                                "title" to targetItem.title,
+                                "home" to targetHome.name
+                            )
+                            else -> s.format(
                                 "snackbar.nfc_written",
                                 "title" to targetItem.title,
                                 "home" to targetHome.name
                             )
-                        )
+                        }
+                        _snackbarMessages.tryEmit(msg)
                     }
                 }
 
@@ -378,8 +420,11 @@ class LeavingCheckViewModel(
                         pendingTagRewrite.value = PendingTagRewrite(
                             item = result.item,
                             home = result.home,
+                            outdatedTagFormat = result.outdatedTagFormat,
                             outdatedTagHomeName = result.outdatedTagHomeName,
-                            outdatedTagItemTitle = result.outdatedTagItemTitle
+                            outdatedTagItemTitle = result.outdatedTagItemTitle,
+                            outdatedTagWifiSsid = result.outdatedTagWifiSsid,
+                            wifiUpdateNeeded = result.wifiUpdateNeeded
                         )
                         nfcWriteStatus.value = NfcWriteStatus.ReadyToWrite(
                             targetItem = result.item,
@@ -411,14 +456,19 @@ class LeavingCheckViewModel(
 
                 is NfcScanResult.CreatedFromSharedTag -> {
                     onHapticTrigger()
-                    val msg = if (result.createdHome) {
-                        s.format(
+                    val msg = when {
+                        result.createdHome && result.importedWifiSsid != null -> s.format(
+                            "snackbar.nfc_shared_created_home_wifi",
+                            "home" to result.home.name,
+                            "wifi" to result.importedWifiSsid,
+                            "title" to result.item.title
+                        )
+                        result.createdHome -> s.format(
                             "snackbar.nfc_shared_created_home",
                             "home" to result.home.name,
                             "title" to result.item.title
                         )
-                    } else {
-                        s.format(
+                        else -> s.format(
                             "snackbar.nfc_shared_created_item",
                             "title" to result.item.title,
                             "home" to result.home.name

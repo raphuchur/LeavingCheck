@@ -306,11 +306,20 @@ private fun NfcWriterStatusCard(
                             fontWeight = FontWeight.SemiBold
                         )
                         val uidHint = writeStatus.tagUidHex?.let { "UID $it · " } ?: ""
+                        val wifiSuffix = when {
+                            writeStatus.wifiSsidIncluded != null -> strings.format(
+                                "nfc.success_wifi_included",
+                                "wifi" to writeStatus.wifiSsidIncluded
+                            )
+                            writeStatus.wifiOmittedDueToSpace -> strings["nfc.success_wifi_omitted"]
+                            else -> ""
+                        }
                         Text(
                             text = strings.format(
                                 "nfc.success_desc",
                                 "uidPrefix" to uidHint,
                                 "home" to writeStatus.homeName,
+                                "wifiSuffix" to wifiSuffix,
                                 "bytes" to writeStatus.byteCount
                             ),
                             style = MaterialTheme.typography.bodySmall

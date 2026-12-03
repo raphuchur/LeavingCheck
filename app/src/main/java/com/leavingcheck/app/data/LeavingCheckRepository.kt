@@ -34,8 +34,11 @@ sealed interface NfcScanResult {
         val home: HomeProfile,
         val switchedHome: Boolean,
         val needsTagRewrite: Boolean = false,
+        val outdatedTagFormat: Boolean = false,
         val outdatedTagHomeName: String? = null,
         val outdatedTagItemTitle: String? = null,
+        val outdatedTagWifiSsid: String? = null,
+        val wifiUpdateNeeded: Boolean = false,
         val syncedNamesFromTag: Boolean = false
     ) : NfcScanResult
 
@@ -43,7 +46,8 @@ sealed interface NfcScanResult {
         val item: CheckItem,
         val home: HomeProfile,
         val createdHome: Boolean,
-        val switchedHome: Boolean
+        val switchedHome: Boolean,
+        val importedWifiSsid: String? = null
     ) : NfcScanResult
 
     data class CreatedNew(
@@ -51,6 +55,11 @@ sealed interface NfcScanResult {
         val home: HomeProfile
     ) : NfcScanResult
 }
+
+data class WifiSaveOutcome(
+    val added: Boolean,
+    val markedTagCount: Int = 0
+)
 
 sealed interface AutoResetEvent {
     data class HomeWifiReturn(val homeName: String) : AutoResetEvent
@@ -140,6 +149,43 @@ class LeavingCheckRepository(
             items = items,
             settings = settings
         )
+    }
+
+    /**
+     * Ensures every local home has a unique random shareKey (never the legacy shared "home0001"
+     * default) and flags existing linked NFC tags on migrated homes for a one-time v3 rewrite.
+     */
+    suspend fun ensureUniqueHomeShareKeys() {
+        context.leavingCheckDataStore.edit { prefs ->
+            val rawHomes = prefs[Keys.HOMES_JSON]
+            val currentHomes = decodeHomes(prefs)
+            val needsPersistence = rawHomes == null || currentHomes.any { isLegacySharedHomeKey(it.shareKey) }
+            if (!needsPersistence) return@edit
+
+            val migratedHomeIds = mutableSetOf<String>()
+            val migratedHomes = currentHomes.map { home ->
+                if (isLegacySharedHomeKey(home.shareKey)) {
+                    migratedHomeIds.add(home.id)
+                    home.copy(shareKey = generateHomeShareKey())
+                } else {
+                    home
+                }
+            }
+            prefs[Keys.HOMES_JSON] = json.encodeToString(migratedHomes)
+            if (prefs[Keys.ACTIVE_HOME_ID] == null) {
+                prefs[Keys.ACTIVE_HOME_ID] = migratedHomes.first().id
+            }
+            if (migratedHomeIds.isNotEmpty()) {
+                val updatedItems = decodeItems(prefs, currentHomes).map { item ->
+                    if (item.homeId in migratedHomeIds && !item.nfcTagUid.isNullOrBlank()) {
+                        item.copy(needsTagRewrite = true, tagWifiOmittedForSpace = false)
+                    } else {
+                        item
+                    }
+                }
+                prefs[Keys.ITEMS_JSON] = json.encodeToString(updatedItems)
+            }
+        }
     }
 
     suspend fun selectActiveHome(homeId: String) {
@@ -262,12 +308,14 @@ class LeavingCheckRepository(
         return deleted
     }
 
-    suspend fun addWifiSsidToHome(homeId: String, rawSsid: String): Boolean {
-        val cleanSsid = sanitizeSsid(rawSsid) ?: return false
+    suspend fun addWifiSsidToHome(homeId: String, rawSsid: String): WifiSaveOutcome {
+        val cleanSsid = sanitizeSsid(rawSsid) ?: return WifiSaveOutcome(added = false)
         var added = false
+        var markedTagCount = 0
         context.leavingCheckDataStore.edit { prefs ->
             val homes = decodeHomes(prefs)
-            if (homes.none { it.id == homeId }) return@edit
+            val targetHome = homes.firstOrNull { it.id == homeId } ?: return@edit
+            val oldPrimary = targetHome.primaryWifiSsid
 
             val updatedHomes = homes.map { home ->
                 val filtered = home.wifiSsids.filterNot { it.equals(cleanSsid, ignoreCase = true) }
@@ -281,16 +329,33 @@ class LeavingCheckRepository(
                     home.copy(wifiSsids = filtered)
                 }
             }
+            val newPrimary = updatedHomes.first { it.id == homeId }.primaryWifiSsid
             prefs[Keys.HOMES_JSON] = json.encodeToString(updatedHomes)
+
+            if (oldPrimary == null || !oldPrimary.equals(newPrimary, ignoreCase = true)) {
+                val updatedItems = decodeItems(prefs, homes).map { item ->
+                    if (item.homeId == homeId && !item.nfcTagUid.isNullOrBlank()) {
+                        markedTagCount++
+                        item.copy(needsTagRewrite = true, tagWifiOmittedForSpace = false)
+                    } else {
+                        item
+                    }
+                }
+                prefs[Keys.ITEMS_JSON] = json.encodeToString(updatedItems)
+            }
             added = true
         }
-        return added
+        return WifiSaveOutcome(added = added, markedTagCount = markedTagCount)
     }
 
     suspend fun removeWifiSsidFromHome(homeId: String, ssid: String) {
         val cleanSsid = sanitizeSsid(ssid) ?: return
         context.leavingCheckDataStore.edit { prefs ->
-            val updatedHomes = decodeHomes(prefs).map { home ->
+            val currentHomes = decodeHomes(prefs)
+            val targetHome = currentHomes.firstOrNull { it.id == homeId }
+            val oldPrimary = targetHome?.primaryWifiSsid
+
+            val updatedHomes = currentHomes.map { home ->
                 if (home.id == homeId) {
                     val remaining = home.wifiSsids.filterNot { it.equals(cleanSsid, ignoreCase = true) }
                     home.copy(
@@ -303,6 +368,18 @@ class LeavingCheckRepository(
                 }
             }
             prefs[Keys.HOMES_JSON] = json.encodeToString(updatedHomes)
+
+            val newPrimary = updatedHomes.firstOrNull { it.id == homeId }?.primaryWifiSsid
+            if (oldPrimary != null && !oldPrimary.equals(newPrimary, ignoreCase = true)) {
+                val updatedItems = decodeItems(prefs, currentHomes).map { item ->
+                    if (item.homeId == homeId && !item.nfcTagUid.isNullOrBlank()) {
+                        item.copy(needsTagRewrite = true, tagWifiOmittedForSpace = false)
+                    } else {
+                        item
+                    }
+                }
+                prefs[Keys.ITEMS_JSON] = json.encodeToString(updatedItems)
+            }
         }
     }
 
@@ -384,7 +461,11 @@ class LeavingCheckRepository(
         updateItems { list ->
             list.map { item ->
                 if (item.id == id) {
-                    item.copy(nfcTagUid = null, needsTagRewrite = false)
+                    item.copy(
+                        nfcTagUid = null,
+                        needsTagRewrite = false,
+                        tagWifiOmittedForSpace = false
+                    )
                 } else {
                     item
                 }
@@ -392,17 +473,26 @@ class LeavingCheckRepository(
         }
     }
 
-    suspend fun linkNfcTagToItem(itemId: String, rawUid: String?) {
+    suspend fun linkNfcTagToItem(
+        itemId: String,
+        rawUid: String?,
+        wifiOmittedForSpace: Boolean = false
+    ) {
         val normalizedUid = rawUid?.trim()?.uppercase()?.takeIf { it.isNotEmpty() }
         updateItems { list ->
             list.map { item ->
                 when {
                     item.id == itemId -> item.copy(
                         nfcTagUid = normalizedUid ?: item.nfcTagUid,
-                        needsTagRewrite = false
+                        needsTagRewrite = false,
+                        tagWifiOmittedForSpace = wifiOmittedForSpace
                     )
                     normalizedUid != null && item.nfcTagUid.equals(normalizedUid, ignoreCase = true) ->
-                        item.copy(nfcTagUid = null, needsTagRewrite = false)
+                        item.copy(
+                            nfcTagUid = null,
+                            needsTagRewrite = false,
+                            tagWifiOmittedForSpace = false
+                        )
                     else -> item
                 }
             }
@@ -430,6 +520,7 @@ class LeavingCheckRepository(
         val payloadHomeKey = payload?.homeShareKey?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
         val payloadHomeName = payload?.homeName?.trim()?.takeIf { it.isNotEmpty() }
         val payloadItemTitle = payload?.itemTitle?.trim()?.takeIf { it.isNotEmpty() }
+        val payloadWifiSsid = sanitizeSsid(payload?.wifiSsid)
 
         if (normalizedUid == null && itemIdOrPrefix == null && payloadItemTitle == null) return null
 
@@ -437,11 +528,27 @@ class LeavingCheckRepository(
         var result: NfcScanResult? = null
 
         context.leavingCheckDataStore.edit { prefs ->
-            val currentHomes = decodeHomes(prefs)
+            // 0. Ensure local homes never carry the legacy colliding "home0001" shareKey
+            val rawHomes = decodeHomes(prefs)
+            val migratedHomeIds = mutableSetOf<String>()
+            val currentHomes = rawHomes.map { home ->
+                if (isLegacySharedHomeKey(home.shareKey)) {
+                    migratedHomeIds.add(home.id)
+                    home.copy(shareKey = generateHomeShareKey())
+                } else {
+                    home
+                }
+            }
             val currentActiveId = resolveHomeId(prefs, currentHomes, null)
-            val currentItems = decodeItems(prefs, currentHomes)
+            val currentItems = decodeItems(prefs, currentHomes).map { item ->
+                if (item.homeId in migratedHomeIds && !item.nfcTagUid.isNullOrBlank()) {
+                    item.copy(needsTagRewrite = true, tagWifiOmittedForSpace = false)
+                } else {
+                    item
+                }
+            }
 
-            // 1. Prüfe direkte Treffer auf bereits bekannte Items (ID, Präfix oder Hardware-UID)
+            // 1. Check direct hits against already-known local items (ID prefix or hardware UID)
             val existingById = itemIdOrPrefix?.let { target ->
                 val cleanTarget = target.replace("-", "").lowercase()
                 currentItems.firstOrNull { item ->
@@ -454,44 +561,95 @@ class LeavingCheckRepository(
                 currentItems.firstOrNull { it.nfcTagUid.equals(uid, ignoreCase = true) }
             }
 
-            // 2. Ziel-Zuhause ermitteln (v2 ShareKey -> Name -> bestehender Treffer -> neues Zuhause -> aktives Zuhause)
+            // 2. Resolve target home safely (unique shareKey NEVER collides with own default home!)
             var updatedHomes = currentHomes
             var createdNewHome = false
+            var importedWifiSsid: String? = null
+            val hasUniquePayloadKey = payloadHomeKey != null && !isLegacySharedHomeKey(payloadHomeKey)
+
+            fun canClaimWifiForNewHome(ssid: String?): Boolean {
+                if (ssid == null) return false
+                return currentHomes.none { it.matchesWifiSsid(ssid) }
+            }
+
+            fun createNewSharedHome(shareKey: String, baseName: String): HomeProfile {
+                val safeName = disambiguateHomeName(baseName, payloadWifiSsid, currentHomes)
+                val wifiList = if (canClaimWifiForNewHome(payloadWifiSsid)) {
+                    importedWifiSsid = payloadWifiSsid
+                    listOf(payloadWifiSsid!!)
+                } else {
+                    emptyList()
+                }
+                return HomeProfile(
+                    shareKey = shareKey,
+                    name = safeName,
+                    wifiSsids = wifiList
+                ).also { created ->
+                    updatedHomes = currentHomes + created
+                    createdNewHome = true
+                }
+            }
 
             val resolvedHome: HomeProfile = when {
-                payloadHomeKey != null -> {
+                hasUniquePayloadKey -> {
                     val byKey = currentHomes.firstOrNull {
                         it.shareKey.equals(payloadHomeKey, ignoreCase = true)
                     }
-                    val byName = payloadHomeName?.let { name ->
-                        currentHomes.firstOrNull { it.name.equals(name, ignoreCase = true) }
+                    val byLocalItem = (existingById ?: existingByUid)?.let { matched ->
+                        currentHomes.firstOrNull { it.id == matched.homeId }
+                    }
+                    val byWifi = payloadWifiSsid?.let { ssid ->
+                        currentHomes.firstOrNull { it.matchesWifiSsid(ssid) }
                     }
                     when {
                         byKey != null -> byKey
-                        byName != null -> {
-                            val synced = byName.copy(shareKey = payloadHomeKey)
-                            updatedHomes = currentHomes.map { if (it.id == byName.id) synced else it }
+                        byLocalItem != null -> byLocalItem
+                        byWifi != null -> {
+                            val synced = byWifi.copy(shareKey = payloadHomeKey!!)
+                            updatedHomes = currentHomes.map { if (it.id == byWifi.id) synced else it }
                             synced
                         }
-                        payloadHomeName != null -> {
-                            val created = HomeProfile(
-                                shareKey = payloadHomeKey,
-                                name = payloadHomeName
-                            )
-                            updatedHomes = currentHomes + created
-                            createdNewHome = true
-                            created
+                        payloadHomeName != null -> createNewSharedHome(
+                            shareKey = payloadHomeKey!!,
+                            baseName = payloadHomeName
+                        )
+                        else -> currentHomes.first { it.id == currentActiveId }
+                    }
+                }
+
+                // Legacy v2 tag written with colliding "home0001" key
+                payloadHomeKey != null -> {
+                    val byLocalItem = (existingById ?: existingByUid)?.let { matched ->
+                        currentHomes.firstOrNull { it.id == matched.homeId }
+                    }
+                    val byNonDefaultName = payloadHomeName?.let { name ->
+                        currentHomes.firstOrNull {
+                            it.id != DEFAULT_HOME_ID && it.name.equals(name, ignoreCase = true)
                         }
+                    }
+                    when {
+                        byLocalItem != null -> byLocalItem
+                        byNonDefaultName != null -> byNonDefaultName
+                        payloadHomeName != null -> createNewSharedHome(
+                            shareKey = generateHomeShareKey(),
+                            baseName = payloadHomeName
+                        )
                         else -> currentHomes.first { it.id == currentActiveId }
                     }
                 }
 
                 payloadHomeName != null -> {
-                    currentHomes.firstOrNull { it.name.equals(payloadHomeName, ignoreCase = true) }
-                        ?: HomeProfile(name = payloadHomeName).also { created ->
-                            updatedHomes = currentHomes + created
-                            createdNewHome = true
+                    val byLocalItem = (existingById ?: existingByUid)?.let { matched ->
+                        currentHomes.firstOrNull { it.id == matched.homeId }
+                    }
+                    byLocalItem
+                        ?: currentHomes.firstOrNull {
+                            it.id != DEFAULT_HOME_ID && it.name.equals(payloadHomeName, ignoreCase = true)
                         }
+                        ?: createNewSharedHome(
+                            shareKey = generateHomeShareKey(),
+                            baseName = payloadHomeName
+                        )
                 }
 
                 existingById != null -> currentHomes.firstOrNull { it.id == existingById.homeId }
@@ -503,7 +661,7 @@ class LeavingCheckRepository(
                 else -> currentHomes.first { it.id == currentActiveId }
             }
 
-            // 3. Ziel-Prüfpunkt im ermittelten Zuhause auflösen
+            // 3. Resolve target check item inside resolvedHome
             val existingByTitleInHome = payloadItemTitle?.let { title ->
                 currentItems.firstOrNull {
                     it.homeId == resolvedHome.id && it.title.equals(title, ignoreCase = true)
@@ -528,11 +686,19 @@ class LeavingCheckRepository(
                 var finalTitle = existingItem.title
                 var finalPreviousTitles = existingItem.previousTitles
                 var finalNeedsRewrite = existingItem.needsTagRewrite
+                var outdatedFormat = false
                 var outdatedHomeName: String? = null
                 var outdatedItemTitle: String? = null
+                var outdatedWifiSsid: String? = null
+                var wifiUpdateNeeded = false
                 var syncedFromTag = false
 
-                if (payload?.version == 2) {
+                val isLegacyTag = payload == null ||
+                    payload.version < 3 ||
+                    isLegacySharedHomeKey(payload.homeShareKey) ||
+                    !resolvedHome.shareKey.equals(payload.homeShareKey, ignoreCase = true)
+
+                if (payload != null && payload.version >= 2) {
                     val homeNameDiffers = payloadHomeName != null &&
                         !matchesTagField(payloadHomeName, resolvedHome.name)
                     val itemTitleDiffers = payloadItemTitle != null &&
@@ -543,23 +709,63 @@ class LeavingCheckRepository(
                     val tagItemIsKnownOld = payloadItemTitle != null &&
                         existingItem.previousTitles.any { matchesTagField(payloadItemTitle, it) }
 
-                    if (!homeNameDiffers && !itemTitleDiffers) {
-                        // Tag already carries up-to-date names (e.g. rewritten on another phone)
+                    // Automatically import home Wi-Fi from a v3 tag if local home doesn't have it yet
+                    if (payload.version >= 3 &&
+                        payloadWifiSsid != null &&
+                        !finalHome.matchesWifiSsid(payloadWifiSsid) &&
+                        !existingItem.needsTagRewrite &&
+                        updatedHomes.none { it.matchesWifiSsid(payloadWifiSsid) }
+                    ) {
+                        finalHome = finalHome.copy(wifiSsids = finalHome.wifiSsids + payloadWifiSsid)
+                        updatedHomes = updatedHomes.map { h ->
+                            if (h.id == finalHome.id) finalHome else h
+                        }
+                        syncedFromTag = true
+                    }
+
+                    val localPrimaryWifi = finalHome.primaryWifiSsid
+                    val wifiDiffersOnTag = if (payload.version >= 3) {
+                        if (localPrimaryWifi != null) {
+                            !localPrimaryWifi.equals(payloadWifiSsid, ignoreCase = true) &&
+                                !(payloadWifiSsid == null && existingItem.tagWifiOmittedForSpace && !existingItem.needsTagRewrite)
+                        } else {
+                            payloadWifiSsid != null
+                        }
+                    } else {
+                        localPrimaryWifi != null
+                    }
+
+                    if (isLegacyTag) {
+                        // Old v2 / colliding home0001 tag -> check off AND prompt upgrade to v3
+                        finalNeedsRewrite = true
+                        outdatedFormat = true
+                        outdatedHomeName = if (homeNameDiffers) payloadHomeName else null
+                        outdatedItemTitle = if (itemTitleDiffers) payloadItemTitle else null
+                        if (localPrimaryWifi != null) {
+                            wifiUpdateNeeded = true
+                            outdatedWifiSsid = null
+                        }
+                    } else if (!homeNameDiffers && !itemTitleDiffers && !wifiDiffersOnTag) {
+                        // Up-to-date v3 tag
                         finalNeedsRewrite = false
                     } else if (existingItem.needsTagRewrite || tagHomeIsKnownOld || tagItemIsKnownOld) {
-                        // Local rename is newer -> check off AND prompt user to rewrite physical tag
+                        // Local rename or Wi-Fi update is newer -> check off AND prompt rewrite
                         finalNeedsRewrite = true
                         outdatedHomeName = if (homeNameDiffers) payloadHomeName else null
                         outdatedItemTitle = if (itemTitleDiffers) payloadItemTitle else null
+                        if (wifiDiffersOnTag) {
+                            wifiUpdateNeeded = true
+                            outdatedWifiSsid = payloadWifiSsid
+                        }
                     } else {
-                        // Tag was updated on another device -> automatically adopt new local names!
+                        // Tag was updated on another device -> automatically adopt new local names
                         if (homeNameDiffers && payloadHomeName != null) {
-                            val nextPrevHomes = (listOf(resolvedHome.name) + resolvedHome.previousNames)
+                            val nextPrevHomes = (listOf(finalHome.name) + finalHome.previousNames)
                                 .map { it.trim() }
                                 .filter { it.isNotEmpty() && it != payloadHomeName }
                                 .distinct()
                                 .take(6)
-                            finalHome = resolvedHome.copy(
+                            finalHome = finalHome.copy(
                                 name = payloadHomeName,
                                 previousNames = nextPrevHomes
                             )
@@ -579,9 +785,14 @@ class LeavingCheckRepository(
                         }
                         finalNeedsRewrite = false
                     }
-                } else if (existingItem.needsTagRewrite) {
-                    // Legacy v1 / UID-only tag after a local rename -> prompt rewrite to v2 with new names
+                } else {
+                    // Legacy v1 or UID-only tag -> check off AND prompt upgrade to v3
                     finalNeedsRewrite = true
+                    outdatedFormat = true
+                    if (finalHome.primaryWifiSsid != null) {
+                        wifiUpdateNeeded = true
+                        outdatedWifiSsid = null
+                    }
                 }
 
                 val updated = existingItem.copy(
@@ -597,22 +808,42 @@ class LeavingCheckRepository(
                     home = finalHome,
                     switchedHome = switchedHome,
                     needsTagRewrite = finalNeedsRewrite,
+                    outdatedTagFormat = outdatedFormat,
                     outdatedTagHomeName = outdatedHomeName,
                     outdatedTagItemTitle = outdatedItemTitle,
+                    outdatedTagWifiSsid = outdatedWifiSsid,
+                    wifiUpdateNeeded = wifiUpdateNeeded,
                     syncedNamesFromTag = syncedFromTag
                 )
                 currentItems.map { item ->
                     when {
                         item.id == existingItem.id -> updated
                         normalizedUid != null && item.nfcTagUid.equals(normalizedUid, ignoreCase = true) ->
-                            item.copy(nfcTagUid = null, needsTagRewrite = false)
+                            item.copy(
+                                nfcTagUid = null,
+                                needsTagRewrite = false,
+                                tagWifiOmittedForSpace = false
+                            )
                         else -> item
                     }
                 }
-            } else if (payload?.version == 2 && payloadItemTitle != null) {
-                // Offline-Sharing vom Partner-Handy: direkt mit richtigem Namen & Zuhause anlegen!
+            } else if (payload != null && payload.version >= 2 && payloadItemTitle != null) {
+                // Offline sharing from another phone/apartment: create home (+ Wi-Fi) & check item!
+                // If an existing home matched via shareKey and this v3 tag carries its Wi-Fi, adopt it too
+                var finalHome = resolvedHome
+                if (!createdNewHome &&
+                    payload.version >= 3 &&
+                    payloadWifiSsid != null &&
+                    !finalHome.matchesWifiSsid(payloadWifiSsid) &&
+                    updatedHomes.none { it.matchesWifiSsid(payloadWifiSsid) }
+                ) {
+                    finalHome = finalHome.copy(wifiSsids = finalHome.wifiSsids + payloadWifiSsid)
+                    updatedHomes = updatedHomes.map { h -> if (h.id == finalHome.id) finalHome else h }
+                    importedWifiSsid = payloadWifiSsid
+                }
+
                 val created = CheckItem(
-                    homeId = resolvedHome.id,
+                    homeId = finalHome.id,
                     title = payloadItemTitle,
                     nfcTagUid = normalizedUid,
                     isChecked = true,
@@ -620,14 +851,19 @@ class LeavingCheckRepository(
                 )
                 result = NfcScanResult.CreatedFromSharedTag(
                     item = created,
-                    home = resolvedHome,
+                    home = finalHome,
                     createdHome = createdNewHome,
-                    switchedHome = switchedHome
+                    switchedHome = switchedHome,
+                    importedWifiSsid = importedWifiSsid
                 )
                 val cleaned = if (normalizedUid != null) {
                     currentItems.map { item ->
                         if (item.nfcTagUid.equals(normalizedUid, ignoreCase = true)) {
-                            item.copy(nfcTagUid = null)
+                            item.copy(
+                                nfcTagUid = null,
+                                needsTagRewrite = false,
+                                tagWifiOmittedForSpace = false
+                            )
                         } else {
                             item
                         }
@@ -863,7 +1099,7 @@ class LeavingCheckRepository(
         return listOf(
             HomeProfile(
                 id = DEFAULT_HOME_ID,
-                shareKey = DEFAULT_HOME_SHARE_KEY,
+                shareKey = generateHomeShareKey(),
                 name = strings["defaults.home_name"],
                 wifiSsids = listOfNotNull(legacySsid),
                 wasAwayFromWifi = legacyWasAway,
@@ -951,6 +1187,31 @@ class LeavingCheckRepository(
         return cleanLocal.length > cleanTag.length &&
             cleanTag.length >= 6 &&
             cleanLocal.startsWith(cleanTag)
+    }
+
+    private fun disambiguateHomeName(
+        baseName: String,
+        wifiSsid: String?,
+        existingHomes: List<HomeProfile>
+    ): String {
+        val cleanBase = baseName.trim().ifBlank { "Zuhause" }
+        if (existingHomes.none { it.name.equals(cleanBase, ignoreCase = true) }) {
+            return cleanBase
+        }
+        val cleanWifi = sanitizeSsid(wifiSsid)
+        if (cleanWifi != null) {
+            val wifiCandidate = "$cleanBase ($cleanWifi)"
+            if (existingHomes.none { it.name.equals(wifiCandidate, ignoreCase = true) }) {
+                return wifiCandidate
+            }
+        }
+        for (index in 2..99) {
+            val numbered = "$cleanBase ($index)"
+            if (existingHomes.none { it.name.equals(numbered, ignoreCase = true) }) {
+                return numbered
+            }
+        }
+        return "$cleanBase (${generateHomeShareKey().take(4)})"
     }
 
     private fun defaultStarterItemsForHome(homeId: String, strings: AppStrings): List<CheckItem> = listOf(

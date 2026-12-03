@@ -18,9 +18,12 @@ export interface CheckItem {
   previousTitles?: string[];
   nfcTagUid: string | null;
   nfcTagProgrammed?: boolean;
+  tagVersion?: number;
   needsTagRewrite?: boolean;
   writtenHomeName?: string | null;
   writtenItemTitle?: string | null;
+  writtenWifiSsid?: string | null;
+  tagWifiOmittedForSpace?: boolean;
   isChecked: boolean;
   lastCheckedTimestamp: number | null;
 }
@@ -33,19 +36,33 @@ export interface PendingTagRewrite {
   tagUidHex: string;
   outdatedTagHomeName: string | null;
   outdatedTagItemTitle: string | null;
+  outdatedTagFormat?: boolean;
+  outdatedTagWifiSsid?: string | null;
+  wifiUpdateNeeded?: boolean;
+  targetWifiSsid?: string | null;
 }
 
 export interface SharedNfcTagPayload {
+  version?: number;
   itemIdPrefix?: string;
   homeShareKey: string;
   homeName: string;
   itemTitle: string;
+  wifiSsid?: string | null;
 }
 
 export type NfcWriteState =
   | { status: 'idle' }
   | { status: 'ready'; itemId: string; itemTitle: string; homeName: string }
-  | { status: 'success'; itemTitle: string; homeName: string; tagUidHex: string; byteCount: number };
+  | {
+      status: 'success';
+      itemTitle: string;
+      homeName: string;
+      tagUidHex: string;
+      byteCount: number;
+      wifiSsidIncluded?: string | null;
+      wifiOmittedDueToSpace?: boolean;
+    };
 
 export interface ReleaseUpdateInfo {
   versionName: string;

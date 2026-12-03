@@ -193,7 +193,12 @@ fun TagRewritePromptDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                if (pending.outdatedTagHomeName != null || pending.outdatedTagItemTitle != null) {
+                val hasChangeDetails = pending.outdatedTagFormat ||
+                    pending.outdatedTagHomeName != null ||
+                    pending.outdatedTagItemTitle != null ||
+                    pending.wifiUpdateNeeded
+
+                if (hasChangeDetails) {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
@@ -207,6 +212,13 @@ fun TagRewritePromptDialog(
                                 .padding(12.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
+                            if (pending.outdatedTagFormat) {
+                                Text(
+                                    text = strings["dialog.rewrite_tag_format_upgrade"],
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
                             pending.outdatedTagHomeName?.let { oldHome ->
                                 Text(
                                     text = strings.format(
@@ -228,6 +240,33 @@ fun TagRewritePromptDialog(
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Medium
                                 )
+                            }
+                            if (pending.wifiUpdateNeeded) {
+                                val targetWifi = pending.home.primaryWifiSsid
+                                val oldWifi = pending.outdatedTagWifiSsid
+                                val wifiLine = when {
+                                    oldWifi == null && targetWifi != null -> strings.format(
+                                        "dialog.rewrite_tag_wifi_add",
+                                        "wifi" to targetWifi
+                                    )
+                                    oldWifi != null && targetWifi == null -> strings.format(
+                                        "dialog.rewrite_tag_wifi_remove",
+                                        "old" to oldWifi
+                                    )
+                                    oldWifi != null && targetWifi != null -> strings.format(
+                                        "dialog.rewrite_tag_wifi_change",
+                                        "old" to oldWifi,
+                                        "new" to targetWifi
+                                    )
+                                    else -> null
+                                }
+                                wifiLine?.let { line ->
+                                    Text(
+                                        text = line,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
                             }
                         }
                     }
