@@ -206,6 +206,7 @@ object BackupCodec {
                     nfcTagUid = cleanUid,
                     needsTagRewrite = item.needsTagRewrite && cleanUid != null,
                     tagWifiOmittedForSpace = item.tagWifiOmittedForSpace && cleanUid != null,
+                    tagDetails = if (cleanUid != null) item.tagDetails else null,
                     isChecked = item.isChecked,
                     lastCheckedTimestamp = item.lastCheckedTimestamp
                 )
