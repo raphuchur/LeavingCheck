@@ -12,6 +12,7 @@ import {
   NfcWriteState,
   PendingBackupImport,
   PendingTagRewrite,
+  PermissionPromptMode,
   ReleaseUpdateInfo,
   SharedNfcTagPayload,
   WifiPermissionState,
@@ -191,19 +192,20 @@ const DEFAULT_SETTINGS: AppSettingsState = {
   lastAutoResetTimestamp: null,
   themeMode: 'system',
   languageCode: LANGUAGE_SYSTEM,
+  permissionPromptStage: 2,
   autoUpdateCheckEnabled: true,
   lastUpdateCheckTimestamp: null,
   dismissedUpdateVersion: null,
 };
 
-const INITIAL_APP_VERSION = '1.0.12';
+const INITIAL_APP_VERSION = '1.2.1';
 const SIMULATED_LATEST_RELEASE: ReleaseUpdateInfo = {
-  versionName: '1.0.15',
-  tagName: 'v1.0.15',
-  releaseName: 'LeavingCheck v1.0.15',
-  releaseNotes: 'Verbesserte NFC-v2-Erkennung, stabilerer WLAN-Check und neues 5-Schritte-Tutorial.',
-  apkFileName: 'leavingCheck_1.0.15.apk',
-  apkSizeBytes: Math.round(7.4 * 1024 * 1024),
+  versionName: '1.2.2',
+  tagName: 'v1.2.2',
+  releaseName: 'LeavingCheck v1.2.2',
+  releaseNotes: 'Verbesserte NFC-Inspektion, Berechtigungs-Assistent beim Erststart und Backup-Export.',
+  apkFileName: 'leavingCheck_1.2.2.apk',
+  apkSizeBytes: Math.round(7.6 * 1024 * 1024),
   htmlUrl: 'https://github.com/raphuchur/LeavingCheck/releases',
 };
 
@@ -473,7 +475,13 @@ export function useLeavingCheckState() {
     fineLocationGranted: true,
     backgroundLocationGranted: true,
     nearbyWifiGranted: true,
+    installPackagesGranted: true,
   });
+  const [showTutorial, setShowTutorial] = useState<boolean>(false);
+  const [tutorialTriggeredFromFirstLaunch, setTutorialTriggeredFromFirstLaunch] =
+    useState<boolean>(false);
+  const [activePermissionPromptMode, setActivePermissionPromptMode] =
+    useState<PermissionPromptMode | null>(null);
   const [pendingNewNfcItem, setPendingNewNfcItem] = useState<CheckItem | null>(null);
   const [pendingTagRewrite, setPendingTagRewrite] = useState<PendingTagRewrite | null>(null);
   const [nfcWriteState, setNfcWriteState] = useState<NfcWriteState>({ status: 'idle' });
@@ -509,6 +517,7 @@ export function useLeavingCheckState() {
   const nfcWriteStateRef = useRef<NfcWriteState>(nfcWriteState);
   const nfcInspectStateRef = useRef<NfcInspectState>(nfcInspectState);
   const pendingTagRewriteRef = useRef<PendingTagRewrite | null>(pendingTagRewrite);
+  const permissionsRef = useRef<WifiPermissionState>(permissions);
   const i18nRef = useRef<AppTranslator>(i18n);
 
   homesRef.current = homes;
@@ -517,6 +526,7 @@ export function useLeavingCheckState() {
   nfcWriteStateRef.current = nfcWriteState;
   nfcInspectStateRef.current = nfcInspectState;
   pendingTagRewriteRef.current = pendingTagRewrite;
+  permissionsRef.current = permissions;
   i18nRef.current = i18n;
 
   const activeHome = useMemo(
@@ -2190,10 +2200,10 @@ export function useLeavingCheckState() {
         ? SIMULATED_LATEST_RELEASE
         : {
             ...SIMULATED_LATEST_RELEASE,
-            versionName: '1.0.16',
-            tagName: 'v1.0.16',
-            releaseName: 'LeavingCheck v1.0.16',
-            apkFileName: 'leavingCheck_1.0.16.apk',
+            versionName: '1.2.3',
+            tagName: 'v1.2.3',
+            releaseName: 'LeavingCheck v1.2.3',
+            apkFileName: 'leavingCheck_1.2.3.apk',
           };
     setSettings((prev) => ({
       ...prev,
@@ -2650,11 +2660,137 @@ export function useLeavingCheckState() {
     [appendLog, pendingBackupImport, showSnackbar]
   );
 
+  const openTutorial = useCallback(() => {
+    setTutorialTriggeredFromFirstLaunch(false);
+    setShowTutorial(true);
+  }, []);
+
+  const completeTutorial = useCallback(() => {
+    setShowTutorial(false);
+    const currentPerms = permissionsRef.current;
+    const allGranted =
+      currentPerms.fineLocationGranted &&
+      currentPerms.backgroundLocationGranted &&
+      currentPerms.installPackagesGranted;
+    const shouldPromptInitial =
+      tutorialTriggeredFromFirstLaunch && (settingsRef.current.permissionPromptStage ?? 2) === 0;
+    setTutorialTriggeredFromFirstLaunch(false);
+
+    if (shouldPromptInitial) {
+      if (allGranted) {
+        setSettings((prev) => ({ ...prev, permissionPromptStage: 2 }));
+      } else {
+        setActivePermissionPromptMode('initial');
+        appendLog('check', 'Tutorial abgeschlossen → Berechtigungs-Übersicht geöffnet');
+      }
+    }
+  }, [appendLog, tutorialTriggeredFromFirstLaunch]);
+
+  const openPermissionsDialog = useCallback(() => {
+    setActivePermissionPromptMode('manual');
+  }, []);
+
+  const dismissPermissionPrompt = useCallback(() => {
+    const mode = activePermissionPromptMode;
+    if (!mode) return;
+    setActivePermissionPromptMode(null);
+
+    const currentPerms = permissionsRef.current;
+    const allGranted =
+      currentPerms.fineLocationGranted &&
+      currentPerms.backgroundLocationGranted &&
+      currentPerms.installPackagesGranted;
+
+    if (mode === 'initial') {
+      const nextStage: 1 | 2 = allGranted ? 2 : 1;
+      setSettings((prev) => ({ ...prev, permissionPromptStage: nextStage }));
+      appendLog(
+        'check',
+        allGranted
+          ? 'Alle 3 Berechtigungen beim Erststart erteilt → abgeschlossen'
+          : 'Erststart-Berechtigungen geschlossen → 1× Erinnerung beim nächsten Start vorgemerkt'
+      );
+    } else if (mode === 'follow_up') {
+      setSettings((prev) => ({ ...prev, permissionPromptStage: 2 }));
+      appendLog(
+        'check',
+        allGranted
+          ? 'Fehlende Berechtigungen beim Neustart vervollständigt → abgeschlossen'
+          : 'Einmalige Neustart-Erinnerung beendet → keine weiteren automatischen Nachfragen'
+      );
+    } else if (allGranted && (settingsRef.current.permissionPromptStage ?? 2) !== 2) {
+      setSettings((prev) => ({ ...prev, permissionPromptStage: 2 }));
+    }
+  }, [activePermissionPromptMode, appendLog]);
+
+  const simulateFirstAppLaunch = useCallback(() => {
+    setPermissions({
+      fineLocationGranted: false,
+      backgroundLocationGranted: false,
+      nearbyWifiGranted: false,
+      installPackagesGranted: false,
+    });
+    setSettings((prev) => ({ ...prev, permissionPromptStage: 0 }));
+    setActivePermissionPromptMode(null);
+    setTutorialTriggeredFromFirstLaunch(true);
+    setShowTutorial(true);
+    appendLog('check', 'Erststart simuliert: Tutorial → danach Berechtigungs-Übersicht');
+  }, [appendLog]);
+
+  const simulateNextAppLaunch = useCallback(() => {
+    setShowTutorial(false);
+    setTutorialTriggeredFromFirstLaunch(false);
+    const stage = settingsRef.current.permissionPromptStage ?? 2;
+    const currentPerms = permissionsRef.current;
+    const allGranted =
+      currentPerms.fineLocationGranted &&
+      currentPerms.backgroundLocationGranted &&
+      currentPerms.installPackagesGranted;
+
+    if (stage === 0) {
+      if (allGranted) {
+        setSettings((prev) => ({ ...prev, permissionPromptStage: 2 }));
+        appendLog('check', 'App-Neustart simuliert: Alle Berechtigungen aktiv → kein Dialog');
+      } else {
+        setActivePermissionPromptMode('initial');
+        appendLog('check', 'App-Neustart simuliert: Erststart-Berechtigungen geöffnet');
+      }
+      return;
+    }
+
+    if (stage === 1) {
+      if (allGranted) {
+        setSettings((prev) => ({ ...prev, permissionPromptStage: 2 }));
+        showSnackbar(i18nRef.current.t('permissions.all_granted_note'));
+        appendLog('check', 'Nächster App-Start: Alle Berechtigungen bereits erteilt → kein Dialog');
+      } else {
+        setActivePermissionPromptMode('follow_up');
+        appendLog(
+          'check',
+          'Nächster App-Start: Einmalige Erinnerung für noch fehlende Berechtigungen geöffnet'
+        );
+      }
+      return;
+    }
+
+    showSnackbar('Berechtigungs-Abfrage bereits abgeschlossen – kein erneuter Dialog.');
+    appendLog('check', 'Nächster App-Start: Abfrage bereits abgeschlossen → bleibt ruhig');
+  }, [appendLog, showSnackbar]);
+
   const resetDemoData = useCallback(() => {
     clearDownloadTimer();
     setHomes(DEFAULT_HOMES);
     setAllItems(DEFAULT_STARTER_ITEMS);
     setSettings(DEFAULT_SETTINGS);
+    setPermissions({
+      fineLocationGranted: true,
+      backgroundLocationGranted: true,
+      nearbyWifiGranted: true,
+      installPackagesGranted: true,
+    });
+    setShowTutorial(false);
+    setTutorialTriggeredFromFirstLaunch(false);
+    setActivePermissionPromptMode(null);
     setSimulatedCurrentSsid(DEFAULT_HOMES[0].wifiSsids[0]);
     setPendingNewNfcItem(null);
     setPendingTagRewrite(null);
@@ -2685,6 +2821,8 @@ export function useLeavingCheckState() {
     simulatedCurrentSsid,
     permissions,
     setPermissions,
+    showTutorial,
+    activePermissionPromptMode,
     pendingNewNfcItem,
     pendingTagRewrite,
     pendingBackupImport,
@@ -2746,6 +2884,12 @@ export function useLeavingCheckState() {
     selectBackupFileText,
     dismissPendingBackupImport,
     confirmBackupImport,
+    openTutorial,
+    completeTutorial,
+    openPermissionsDialog,
+    dismissPermissionPrompt,
+    simulateFirstAppLaunch,
+    simulateNextAppLaunch,
     resetDemoData,
   };
 }

@@ -114,6 +114,7 @@ class LeavingCheckRepository(
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val LANGUAGE_CODE = stringPreferencesKey("language_code")
         val HAS_COMPLETED_ONBOARDING = booleanPreferencesKey("has_completed_onboarding")
+        val PERMISSION_PROMPT_STAGE = intPreferencesKey("permission_prompt_stage")
         val AUTO_UPDATE_CHECK_ENABLED = booleanPreferencesKey("auto_update_check_enabled")
         val LAST_UPDATE_CHECK_TS = longPreferencesKey("last_update_check_timestamp")
         val DISMISSED_UPDATE_VERSION = stringPreferencesKey("dismissed_update_version")
@@ -140,6 +141,9 @@ class LeavingCheckRepository(
             themeMode = themeMode,
             languageCode = prefs[Keys.LANGUAGE_CODE]?.takeIf { it.isNotBlank() } ?: LANGUAGE_SYSTEM,
             hasCompletedOnboarding = prefs[Keys.HAS_COMPLETED_ONBOARDING] ?: false,
+            permissionPromptStage = (prefs[Keys.PERMISSION_PROMPT_STAGE]
+                ?: PERMISSION_PROMPT_STAGE_NOT_SHOWN)
+                .coerceIn(PERMISSION_PROMPT_STAGE_NOT_SHOWN, PERMISSION_PROMPT_STAGE_COMPLETED),
             autoUpdateCheckEnabled = prefs[Keys.AUTO_UPDATE_CHECK_ENABLED] ?: true,
             lastUpdateCheckTimestamp = prefs[Keys.LAST_UPDATE_CHECK_TS],
             dismissedUpdateVersion = prefs[Keys.DISMISSED_UPDATE_VERSION]
@@ -967,6 +971,16 @@ class LeavingCheckRepository(
     suspend fun markOnboardingCompleted() {
         context.leavingCheckDataStore.edit { prefs ->
             prefs[Keys.HAS_COMPLETED_ONBOARDING] = true
+        }
+    }
+
+    suspend fun setPermissionPromptStage(stage: Int) {
+        val clamped = stage.coerceIn(
+            PERMISSION_PROMPT_STAGE_NOT_SHOWN,
+            PERMISSION_PROMPT_STAGE_COMPLETED
+        )
+        context.leavingCheckDataStore.edit { prefs ->
+            prefs[Keys.PERMISSION_PROMPT_STAGE] = clamped
         }
     }
 

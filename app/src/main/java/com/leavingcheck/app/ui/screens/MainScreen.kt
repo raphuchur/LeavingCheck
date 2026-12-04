@@ -42,11 +42,13 @@ import com.leavingcheck.app.ui.components.CheckItemRow
 import com.leavingcheck.app.ui.components.HomeSelectorBar
 import com.leavingcheck.app.ui.components.NewNfcTagNameDialog
 import com.leavingcheck.app.ui.components.OnboardingTutorialDialog
+import com.leavingcheck.app.ui.components.PermissionOnboardingDialog
 import com.leavingcheck.app.ui.components.SettingsBottomSheet
 import com.leavingcheck.app.ui.components.SettingsDestination
 import com.leavingcheck.app.ui.components.StatusSummaryCard
 import com.leavingcheck.app.ui.components.TagRewritePromptDialog
 import com.leavingcheck.app.ui.components.UpdateBannerCard
+import com.leavingcheck.app.ui.components.readCurrentPermissionStatus
 import com.leavingcheck.app.viewmodel.LeavingCheckViewModel
 import com.leavingcheck.app.viewmodel.UpdateInstallAction
 import kotlinx.coroutines.flow.collectLatest
@@ -75,6 +77,7 @@ fun MainScreen(viewModel: LeavingCheckViewModel) {
     LaunchedEffect(uiState.isLoaded) {
         if (uiState.isLoaded) {
             viewModel.onMaybeCheckUpdatesOnStartup()
+            viewModel.onEvaluateStartupPermissionPrompt(readCurrentPermissionStatus(context))
         }
     }
 
@@ -354,13 +357,27 @@ fun MainScreen(viewModel: LeavingCheckViewModel) {
                 showSettingsSheet = false
                 viewModel.onOpenTutorial()
             },
+            onOpenPermissions = {
+                showSettingsSheet = false
+                viewModel.onOpenPermissionsDialog()
+            },
             onDismiss = { showSettingsSheet = false }
         )
     }
 
     if (uiState.shouldShowTutorial) {
         OnboardingTutorialDialog(
-            onFinish = viewModel::onCompleteOnboarding
+            onFinish = {
+                viewModel.onCompleteOnboarding(readCurrentPermissionStatus(context))
+            }
+        )
+    }
+
+    val permissionPromptMode = uiState.activePermissionPromptMode
+    if (permissionPromptMode != null && !uiState.shouldShowTutorial) {
+        PermissionOnboardingDialog(
+            mode = permissionPromptMode,
+            onDismiss = viewModel::onDismissPermissionPrompt
         )
     }
 }

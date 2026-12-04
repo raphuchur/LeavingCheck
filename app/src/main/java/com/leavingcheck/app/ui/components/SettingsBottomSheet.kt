@@ -55,6 +55,7 @@ import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -158,6 +159,7 @@ fun SettingsBottomSheet(
     onCancelUpdateDownload: () -> Unit,
     onInstallUpdate: () -> Unit,
     onRestartTutorial: () -> Unit,
+    onOpenPermissions: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -459,6 +461,7 @@ fun SettingsBottomSheet(
                                 onCancelUpdateDownload = onCancelUpdateDownload,
                                 onInstallUpdate = onInstallUpdate,
                                 onRestartTutorial = onRestartTutorial,
+                                onOpenPermissions = onOpenPermissions,
                                 onOpenUrl = { url ->
                                     if (AppUpdateManager.isAllowedGitHubUrl(url)) {
                                         context.startActivity(
@@ -1211,6 +1214,7 @@ private fun UpdatesAndHelpSubmenu(
     onCancelUpdateDownload: () -> Unit,
     onInstallUpdate: () -> Unit,
     onRestartTutorial: () -> Unit,
+    onOpenPermissions: () -> Unit,
     onOpenUrl: (String) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -1454,6 +1458,14 @@ private fun UpdatesAndHelpSubmenu(
             ) {
                 Icon(Icons.Rounded.PlayArrow, contentDescription = null)
                 Text("  ${strings["settings.replay_tutorial_btn"]}")
+            }
+
+            OutlinedButton(
+                onClick = onOpenPermissions,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Rounded.VerifiedUser, contentDescription = null)
+                Text("  ${strings["settings.open_permissions_btn"]}")
             }
         }
 

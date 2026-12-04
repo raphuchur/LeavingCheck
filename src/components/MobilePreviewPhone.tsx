@@ -29,6 +29,7 @@ import {
   Search,
   Settings,
   Share2,
+  ShieldCheck,
   Trash2,
   Upload,
   Wifi,
@@ -45,6 +46,7 @@ import {
   NfcWriteState,
   PendingBackupImport,
   PendingTagRewrite,
+  PermissionPromptMode,
   ReleaseUpdateInfo,
   WifiPermissionState,
 } from '../types/leavingCheck';
@@ -123,6 +125,9 @@ interface MobilePreviewPhoneProps {
   showTutorial: boolean;
   onOpenTutorial: () => void;
   onCloseTutorial: () => void;
+  activePermissionPromptMode: PermissionPromptMode | null;
+  onOpenPermissionsDialog: () => void;
+  onDismissPermissionPrompt: () => void;
 }
 
 export function MobilePreviewPhone({
@@ -185,9 +190,18 @@ export function MobilePreviewPhone({
   showTutorial,
   onOpenTutorial,
   onCloseTutorial,
+  activePermissionPromptMode,
+  onOpenPermissionsDialog,
+  onDismissPermissionPrompt,
 }: MobilePreviewPhoneProps) {
   const [phoneTab, setPhoneTab] = useState<'checklist' | 'nfc'>('checklist');
   const [tutorialStepIndex, setTutorialStepIndex] = useState(0);
+  const [followUpPermissionIds, setFollowUpPermissionIds] = useState<
+    ('location' | 'background' | 'updates')[]
+  >(['location', 'background', 'updates']);
+  const [simSystemPromptTarget, setSimSystemPromptTarget] = useState<
+    'location' | 'background' | 'updates' | null
+  >(null);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [showAddDialog, setShowAddDialog] = useState(false);
   const [addDialogMode, setAddDialogMode] = useState<'checklist' | 'nfc'>('checklist');
@@ -213,6 +227,23 @@ export function MobilePreviewPhone({
   const [wifiHint, setWifiHint] = useState<string | null>(null);
   const [expandedNfcItemIds, setExpandedNfcItemIds] = useState<string[]>([]);
   const [liveInspectExpanded, setLiveInspectExpanded] = useState(true);
+
+  useEffect(() => {
+    setSimSystemPromptTarget(null);
+    if (activePermissionPromptMode === 'follow_up') {
+      const missing: ('location' | 'background' | 'updates')[] = [];
+      if (!permissions.fineLocationGranted) missing.push('location');
+      if (!permissions.backgroundLocationGranted) missing.push('background');
+      if (!permissions.installPackagesGranted) missing.push('updates');
+      setFollowUpPermissionIds(
+        missing.length > 0 ? missing : ['location', 'background', 'updates']
+      );
+    } else if (activePermissionPromptMode) {
+      setFollowUpPermissionIds(['location', 'background', 'updates']);
+    }
+    // Capture snapshot only when dialog opens or mode changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activePermissionPromptMode]);
 
   const toggleNfcItemExpanded = (itemId: string) => {
     setExpandedNfcItemIds((prev) =>
@@ -2281,6 +2312,18 @@ export function MobilePreviewPhone({
                         <BookOpen className="h-3.5 w-3.5 text-blue-700 dark:text-blue-400" />
                         <span>{i18n.t('settings.replay_tutorial_btn')}</span>
                       </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          closeSettings();
+                          onOpenPermissionsDialog();
+                        }}
+                        className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-800 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800"
+                      >
+                        <ShieldCheck className="h-3.5 w-3.5 text-blue-700 dark:text-blue-400" />
+                        <span>{i18n.t('settings.open_permissions_btn')}</span>
+                      </button>
                     </div>
 
                     {/* GitHub Link & Version */}
@@ -2543,6 +2586,243 @@ export function MobilePreviewPhone({
                   className="min-h-[40px] rounded-full bg-blue-700 px-5 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
                 >
                   {isLastStep ? i18n.t('tutorial.done') : i18n.t('tutorial.next')}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Material 3 Permission Overview Dialog (Initial + One-time Next Launch + Manual) */}
+      {activePermissionPromptMode && !showTutorial && (() => {
+        const visibleIds =
+          activePermissionPromptMode === 'follow_up'
+            ? followUpPermissionIds
+            : (['location', 'background', 'updates'] as const);
+
+        const isPermGranted = (id: 'location' | 'background' | 'updates') =>
+          id === 'location'
+            ? permissions.fineLocationGranted
+            : id === 'background'
+              ? permissions.backgroundLocationGranted
+              : permissions.installPackagesGranted;
+
+        const triggerPermRequest = (id: 'location' | 'background' | 'updates') => {
+          if (id === 'background' && !permissions.fineLocationGranted) {
+            setSimSystemPromptTarget('location');
+            return;
+          }
+          setSimSystemPromptTarget(id);
+        };
+
+        const nextPending = visibleIds.find((id) => !isPermGranted(id)) ?? null;
+        const allVisibleGranted = nextPending === null;
+
+        const titleText =
+          activePermissionPromptMode === 'initial'
+            ? i18n.t('permissions.initial_title')
+            : activePermissionPromptMode === 'follow_up'
+              ? i18n.t('permissions.followup_title')
+              : i18n.t('permissions.manual_title');
+        const subtitleText =
+          activePermissionPromptMode === 'initial'
+            ? i18n.t('permissions.initial_subtitle')
+            : activePermissionPromptMode === 'follow_up'
+              ? i18n.t('permissions.followup_subtitle')
+              : i18n.t('permissions.manual_subtitle');
+
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="permission-onboarding-title"
+            className="absolute inset-0 z-40 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+          >
+            <div className="flex max-h-[88%] w-full max-w-sm flex-col overflow-hidden rounded-[28px] border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
+              <div className="px-5 pt-5 pb-3.5">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-blue-50 text-blue-700 dark:bg-blue-950/70 dark:text-blue-300">
+                    <ShieldCheck className="h-5 w-5" aria-hidden="true" />
+                  </div>
+                  <h3
+                    id="permission-onboarding-title"
+                    className="text-base font-semibold leading-snug text-slate-900 dark:text-slate-50"
+                  >
+                    {titleText}
+                  </h3>
+                </div>
+                <p className="mt-2.5 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+                  {subtitleText}
+                </p>
+              </div>
+
+              <div className="divide-y divide-slate-100 overflow-y-auto border-y border-slate-100 px-5 dark:divide-slate-800 dark:border-slate-800">
+                {visibleIds.map((permId) => {
+                  const granted = isPermGranted(permId);
+                  const needsFgFirst = permId === 'background' && !permissions.fineLocationGranted;
+                  const PermIcon =
+                    permId === 'location'
+                      ? Wifi
+                      : permId === 'background'
+                        ? needsFgFirst
+                          ? LocateFixed
+                          : Clock
+                        : Download;
+                  const rowTitle =
+                    permId === 'location'
+                      ? i18n.t('permissions.location_title')
+                      : permId === 'background'
+                        ? i18n.t('permissions.bg_location_title')
+                        : i18n.t('permissions.updates_title');
+                  const rowDesc =
+                    permId === 'location'
+                      ? i18n.t('permissions.location_desc')
+                      : permId === 'background'
+                        ? i18n.t('permissions.bg_location_desc')
+                        : i18n.t('permissions.updates_desc');
+                  const statusLabel = granted
+                    ? i18n.t('permissions.status_granted')
+                    : needsFgFirst
+                      ? i18n.t('permissions.bg_location_requires_fg')
+                      : i18n.t('permissions.status_pending');
+
+                  return (
+                    <div key={permId} className="space-y-2 py-3.5">
+                      <div className="flex items-start gap-3">
+                        <div
+                          className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${
+                            granted
+                              ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                              : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                          }`}
+                        >
+                          {granted ? (
+                            <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                          ) : (
+                            <PermIcon className="h-4 w-4" aria-hidden="true" />
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                            {rowTitle}
+                          </div>
+                          <p className="mt-0.5 text-[11px] leading-relaxed text-slate-600 dark:text-slate-400">
+                            {rowDesc}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 pl-12">
+                        <span
+                          className={`inline-flex items-center gap-1 text-[11px] font-medium ${
+                            granted
+                              ? 'text-emerald-700 dark:text-emerald-400'
+                              : 'text-slate-500 dark:text-slate-400'
+                          }`}
+                        >
+                          {granted && <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />}
+                          <span>{statusLabel}</span>
+                        </span>
+
+                        {!granted && (
+                          <button
+                            type="button"
+                            onClick={() => triggerPermRequest(permId)}
+                            className="min-h-[34px] shrink-0 whitespace-nowrap rounded-full border border-slate-300 bg-white px-3.5 py-1 text-[11px] font-semibold text-blue-700 transition-colors hover:bg-blue-50 dark:border-slate-700 dark:bg-slate-900 dark:text-blue-400 dark:hover:bg-blue-950/50"
+                          >
+                            {i18n.t('permissions.grant_btn')}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {allVisibleGranted && (
+                  <p className="py-3 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                    {i18n.t('permissions.all_granted_note')}
+                  </p>
+                )}
+              </div>
+
+              {/* Simulated Android System Permission Prompt inside preview */}
+              {simSystemPromptTarget && (
+                <div className="border-b border-blue-100 bg-blue-50/80 px-5 py-3 dark:border-blue-900/60 dark:bg-blue-950/40">
+                  <div className="text-[11px] font-semibold text-blue-900 dark:text-blue-200">
+                    {i18n.t('permissions.sim_system_title')}:{' '}
+                    {simSystemPromptTarget === 'location'
+                      ? i18n.t('permissions.location_title')
+                      : simSystemPromptTarget === 'background'
+                        ? i18n.t('permissions.bg_location_title')
+                        : i18n.t('permissions.updates_title')}
+                  </div>
+                  <div className="mt-2 flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setSimSystemPromptTarget(null)}
+                      className="min-h-[34px] rounded-lg px-3 py-1 text-xs font-medium text-slate-600 hover:bg-white/70 dark:text-slate-300 dark:hover:bg-slate-800"
+                    >
+                      {i18n.t('permissions.sim_system_deny')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (simSystemPromptTarget === 'location') {
+                          onUpdatePermissions({
+                            ...permissions,
+                            fineLocationGranted: true,
+                            nearbyWifiGranted: true,
+                          });
+                        } else if (simSystemPromptTarget === 'background') {
+                          onUpdatePermissions({
+                            ...permissions,
+                            fineLocationGranted: true,
+                            backgroundLocationGranted: true,
+                            nearbyWifiGranted: true,
+                          });
+                        } else {
+                          onUpdatePermissions({
+                            ...permissions,
+                            installPackagesGranted: true,
+                          });
+                        }
+                        setSimSystemPromptTarget(null);
+                      }}
+                      className="min-h-[34px] rounded-full bg-blue-700 px-3.5 py-1 text-xs font-semibold text-white hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
+                    >
+                      {i18n.t('permissions.sim_system_allow')}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="flex items-center justify-between gap-2 px-5 py-3.5">
+                {!allVisibleGranted ? (
+                  <button
+                    type="button"
+                    onClick={onDismissPermissionPrompt}
+                    className="min-h-[40px] rounded-xl px-3.5 py-2 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+                  >
+                    {i18n.t('permissions.later_btn')}
+                  </button>
+                ) : (
+                  <span />
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (nextPending) {
+                      triggerPermRequest(nextPending);
+                    } else {
+                      onDismissPermissionPrompt();
+                    }
+                  }}
+                  className="min-h-[40px] whitespace-nowrap rounded-full bg-blue-700 px-5 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
+                >
+                  {allVisibleGranted
+                    ? i18n.t('permissions.done_btn')
+                    : i18n.t('permissions.grant_next_btn')}
                 </button>
               </div>
             </div>

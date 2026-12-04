@@ -63,6 +63,8 @@ interface HardwareTestBenchProps {
   onUpdatePermissions: (next: WifiPermissionState) => void;
   onResetDemoData: () => void;
   onOpenTutorial: () => void;
+  onSimulateFirstLaunch: () => void;
+  onSimulateNextLaunch: () => void;
   installedAppVersion: string;
   cachedApkBytes: number;
   onSimulateUpdateAvailable: () => void;
@@ -96,6 +98,8 @@ export function HardwareTestBench({
   onUpdatePermissions,
   onResetDemoData,
   onOpenTutorial,
+  onSimulateFirstLaunch,
+  onSimulateNextLaunch,
   installedAppVersion,
   cachedApkBytes,
   onSimulateUpdateAvailable,
@@ -503,37 +507,88 @@ export function HardwareTestBench({
           </button>
         </div>
 
-        {/* Simulated Android runtime permissions */}
-        <div className="mt-4 flex flex-wrap items-center gap-4 border-t border-slate-100 pt-3.5 text-xs text-slate-600 dark:border-slate-800 dark:text-slate-300">
-          <label className="inline-flex cursor-pointer items-center gap-2">
-            <input
-              type="checkbox"
-              checked={permissions.fineLocationGranted}
-              onChange={(e) =>
-                onUpdatePermissions({
-                  ...permissions,
-                  fineLocationGranted: e.target.checked,
-                })
-              }
-              className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
-            />
-            <span>Standort (WLAN-Erkennung)</span>
-          </label>
+        {/* Simulated Android runtime permissions + First-Launch / Next-Launch flow test */}
+        <div className="mt-4 space-y-3 border-t border-slate-100 pt-3.5 text-xs text-slate-600 dark:border-slate-800 dark:text-slate-300">
+          <div className="flex flex-wrap items-center gap-4">
+            <label className="inline-flex cursor-pointer items-center gap-2">
+              <input
+                type="checkbox"
+                checked={permissions.fineLocationGranted}
+                onChange={(e) =>
+                  onUpdatePermissions({
+                    ...permissions,
+                    fineLocationGranted: e.target.checked,
+                    nearbyWifiGranted: e.target.checked,
+                  })
+                }
+                className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
+              />
+              <span>Standort (WLAN-Erkennung)</span>
+            </label>
 
-          <label className="inline-flex cursor-pointer items-center gap-2">
-            <input
-              type="checkbox"
-              checked={permissions.backgroundLocationGranted}
-              onChange={(e) =>
-                onUpdatePermissions({
-                  ...permissions,
-                  backgroundLocationGranted: e.target.checked,
-                })
-              }
-              className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
-            />
-            <span>Hintergrund-Standort (autom. WLAN-Reset)</span>
-          </label>
+            <label className="inline-flex cursor-pointer items-center gap-2">
+              <input
+                type="checkbox"
+                checked={permissions.backgroundLocationGranted}
+                onChange={(e) =>
+                  onUpdatePermissions({
+                    ...permissions,
+                    backgroundLocationGranted: e.target.checked,
+                  })
+                }
+                className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
+              />
+              <span>Hintergrund-Standort (autom. WLAN-Reset)</span>
+            </label>
+
+            <label className="inline-flex cursor-pointer items-center gap-2">
+              <input
+                type="checkbox"
+                checked={permissions.installPackagesGranted}
+                onChange={(e) =>
+                  onUpdatePermissions({
+                    ...permissions,
+                    installPackagesGranted: e.target.checked,
+                  })
+                }
+                className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
+              />
+              <span>App-Updates installieren</span>
+            </label>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <span className="text-[11px] text-slate-500 dark:text-slate-400">
+              Berechtigungs-Abfrage:{' '}
+              <strong className="font-medium text-slate-800 dark:text-slate-200">
+                {(settings.permissionPromptStage ?? 2) === 0
+                  ? 'Erststart offen'
+                  : settings.permissionPromptStage === 1
+                    ? '1× Erinnerung beim nächsten Start aktiv'
+                    : 'Abgeschlossen'}
+              </strong>
+            </span>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={onSimulateFirstLaunch}
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-900 transition-colors hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-100 dark:hover:bg-blue-950"
+              >
+                <ShieldCheck className="h-3.5 w-3.5" />
+                <span>Erststart simulieren</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onSimulateNextLaunch}
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-800 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                <span>Nächsten App-Start simulieren</span>
+              </button>
+            </div>
+          </div>
         </div>
       </section>
 

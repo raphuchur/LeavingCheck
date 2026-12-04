@@ -10,6 +10,10 @@ enum class AppThemeMode {
     DARK
 }
 
+const val PERMISSION_PROMPT_STAGE_NOT_SHOWN = 0
+const val PERMISSION_PROMPT_STAGE_INITIAL_SHOWN = 1
+const val PERMISSION_PROMPT_STAGE_COMPLETED = 2
+
 @Serializable
 data class AppSettingsState(
     val activeHomeId: String = DEFAULT_HOME_ID,
@@ -22,6 +26,7 @@ data class AppSettingsState(
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     val languageCode: String = LANGUAGE_SYSTEM,
     val hasCompletedOnboarding: Boolean = false,
+    val permissionPromptStage: Int = PERMISSION_PROMPT_STAGE_NOT_SHOWN,
     val autoUpdateCheckEnabled: Boolean = true,
     val lastUpdateCheckTimestamp: Long? = null,
     val dismissedUpdateVersion: String? = null

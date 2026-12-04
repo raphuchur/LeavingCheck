@@ -136,6 +136,8 @@ export type AppUpdateState =
   | { status: 'readyToInstall'; release: ReleaseUpdateInfo }
   | { status: 'error'; message: string };
 
+export type PermissionPromptMode = 'initial' | 'follow_up' | 'manual';
+
 export interface AppSettingsState {
   activeHomeId: string;
   homeWifiResetEnabled: boolean;
@@ -146,6 +148,7 @@ export interface AppSettingsState {
   lastAutoResetTimestamp: number | null;
   themeMode: AppThemeMode;
   languageCode: string; // 'system' | locale code from locales/*.json
+  permissionPromptStage?: 0 | 1 | 2;
   autoUpdateCheckEnabled: boolean;
   lastUpdateCheckTimestamp: number | null;
   dismissedUpdateVersion: string | null;
@@ -155,6 +158,7 @@ export interface WifiPermissionState {
   fineLocationGranted: boolean;
   backgroundLocationGranted: boolean;
   nearbyWifiGranted: boolean;
+  installPackagesGranted: boolean;
 }
 
 export type ActiveWorkspaceTab = 'preview' | 'code' | 'apk';

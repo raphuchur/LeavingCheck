@@ -22,11 +22,11 @@ fun resolveGitCommitCount(): Int {
 
 val resolvedVersionCode: Int =
     (findProperty("appVersionCode") as? String)?.toIntOrNull()
-        ?: resolveGitCommitCount()
+        ?: maxOf(10201, resolveGitCommitCount())
 
 val resolvedVersionName: String =
     (findProperty("appVersionName") as? String)?.takeIf { it.isNotBlank() }
-        ?: "1.0.$resolvedVersionCode"
+        ?: "1.2.1"
 
 val keystoreProperties = Properties().apply {
     val propsFile = rootProject.file("keystore.properties")

@@ -21,6 +21,9 @@ import com.leavingcheck.app.data.LeavingCheckBackup
 import com.leavingcheck.app.data.LeavingCheckRepository
 import com.leavingcheck.app.data.NfcScanResult
 import com.leavingcheck.app.data.NfcTagDetails
+import com.leavingcheck.app.data.PERMISSION_PROMPT_STAGE_COMPLETED
+import com.leavingcheck.app.data.PERMISSION_PROMPT_STAGE_INITIAL_SHOWN
+import com.leavingcheck.app.data.PERMISSION_PROMPT_STAGE_NOT_SHOWN
 import com.leavingcheck.app.data.generateHomeShareKey
 import com.leavingcheck.app.data.WifiEvaluationOutcome
 import com.leavingcheck.app.i18n.AppStrings
@@ -90,6 +93,21 @@ data class NfcInspectState(
     val errorMessage: String? = null
 )
 
+enum class PermissionPromptMode {
+    INITIAL,
+    FOLLOW_UP,
+    MANUAL
+}
+
+data class PermissionStatusSnapshot(
+    val fineLocationGranted: Boolean,
+    val backgroundLocationGranted: Boolean,
+    val installPackagesGranted: Boolean
+) {
+    val allGranted: Boolean
+        get() = fineLocationGranted && backgroundLocationGranted && installPackagesGranted
+}
+
 data class LeavingCheckUiState(
     val homes: List<HomeProfile> = listOf(
         HomeProfile(
@@ -106,6 +124,7 @@ data class LeavingCheckUiState(
     val nfcInspectState: NfcInspectState = NfcInspectState(),
     val isLoaded: Boolean = false,
     val showTutorialReplay: Boolean = false,
+    val activePermissionPromptMode: PermissionPromptMode? = null,
     val updateStatus: AppUpdateStatus = AppUpdateStatus.Idle,
     val pendingBackupImport: LeavingCheckBackup? = null
 ) {
@@ -155,10 +174,13 @@ class LeavingCheckViewModel(
     private val nfcWriteStatus = MutableStateFlow<NfcWriteStatus>(NfcWriteStatus.Idle)
     private val nfcInspectState = MutableStateFlow(NfcInspectState())
     private val showTutorialReplay = MutableStateFlow(false)
+    private val activePermissionPromptMode = MutableStateFlow<PermissionPromptMode?>(null)
     private val updateStatus = MutableStateFlow<AppUpdateStatus>(AppUpdateStatus.Idle)
     private val pendingBackupImport = MutableStateFlow<LeavingCheckBackup?>(null)
 
     private var hasAttemptedStartupUpdateCheck = false
+    private var hasEvaluatedLaunchPermissions = false
+    private var showedInitialPermissionPromptThisSession = false
     private var downloadJob: Job? = null
 
     private val _snackbarMessages = MutableSharedFlow<String>(extraBufferCapacity = 4)
@@ -193,12 +215,14 @@ class LeavingCheckViewModel(
         baseUiState,
         updateStatus,
         pendingBackupImport,
-        nfcInspectState
-    ) { state, currentUpdateStatus, pendingBackup, inspectState ->
+        nfcInspectState,
+        activePermissionPromptMode
+    ) { state, currentUpdateStatus, pendingBackup, inspectState, permissionMode ->
         state.copy(
             updateStatus = currentUpdateStatus,
             pendingBackupImport = pendingBackup,
-            nfcInspectState = inspectState
+            nfcInspectState = inspectState,
+            activePermissionPromptMode = permissionMode
         )
     }.stateIn(
         scope = viewModelScope,
@@ -662,9 +686,93 @@ class LeavingCheckViewModel(
         showTutorialReplay.value = true
     }
 
-    fun onCompleteOnboarding() {
+    fun onCompleteOnboarding(permissionStatus: PermissionStatusSnapshot) {
+        val state = uiState.value
+        val shouldTriggerInitialPermissions = !showTutorialReplay.value &&
+            state.settings.permissionPromptStage == PERMISSION_PROMPT_STAGE_NOT_SHOWN
         showTutorialReplay.value = false
-        viewModelScope.launch { repository.markOnboardingCompleted() }
+        hasEvaluatedLaunchPermissions = true
+
+        viewModelScope.launch {
+            repository.markOnboardingCompleted()
+            if (shouldTriggerInitialPermissions) {
+                if (permissionStatus.allGranted) {
+                    repository.setPermissionPromptStage(PERMISSION_PROMPT_STAGE_COMPLETED)
+                } else {
+                    showedInitialPermissionPromptThisSession = true
+                    activePermissionPromptMode.value = PermissionPromptMode.INITIAL
+                }
+            }
+        }
+    }
+
+    fun onEvaluateStartupPermissionPrompt(permissionStatus: PermissionStatusSnapshot) {
+        val state = uiState.value
+        if (!state.isLoaded || hasEvaluatedLaunchPermissions) return
+        // Auf den Abschluss des Erststart-Tutorials warten
+        if (!state.settings.hasCompletedOnboarding) return
+
+        hasEvaluatedLaunchPermissions = true
+        when (state.settings.permissionPromptStage) {
+            PERMISSION_PROMPT_STAGE_NOT_SHOWN -> {
+                if (permissionStatus.allGranted) {
+                    viewModelScope.launch {
+                        repository.setPermissionPromptStage(PERMISSION_PROMPT_STAGE_COMPLETED)
+                    }
+                } else {
+                    showedInitialPermissionPromptThisSession = true
+                    activePermissionPromptMode.value = PermissionPromptMode.INITIAL
+                }
+            }
+
+            PERMISSION_PROMPT_STAGE_INITIAL_SHOWN -> {
+                if (showedInitialPermissionPromptThisSession) return
+                if (permissionStatus.allGranted) {
+                    viewModelScope.launch {
+                        repository.setPermissionPromptStage(PERMISSION_PROMPT_STAGE_COMPLETED)
+                    }
+                } else {
+                    activePermissionPromptMode.value = PermissionPromptMode.FOLLOW_UP
+                }
+            }
+
+            else -> Unit
+        }
+    }
+
+    fun onOpenPermissionsDialog() {
+        activePermissionPromptMode.value = PermissionPromptMode.MANUAL
+    }
+
+    fun onDismissPermissionPrompt(permissionStatus: PermissionStatusSnapshot) {
+        val mode = activePermissionPromptMode.value ?: return
+        activePermissionPromptMode.value = null
+        when (mode) {
+            PermissionPromptMode.INITIAL -> {
+                val nextStage = if (permissionStatus.allGranted) {
+                    PERMISSION_PROMPT_STAGE_COMPLETED
+                } else {
+                    PERMISSION_PROMPT_STAGE_INITIAL_SHOWN
+                }
+                viewModelScope.launch { repository.setPermissionPromptStage(nextStage) }
+            }
+
+            PermissionPromptMode.FOLLOW_UP -> {
+                viewModelScope.launch {
+                    repository.setPermissionPromptStage(PERMISSION_PROMPT_STAGE_COMPLETED)
+                }
+            }
+
+            PermissionPromptMode.MANUAL -> {
+                if (permissionStatus.allGranted &&
+                    uiState.value.settings.permissionPromptStage != PERMISSION_PROMPT_STAGE_COMPLETED
+                ) {
+                    viewModelScope.launch {
+                        repository.setPermissionPromptStage(PERMISSION_PROMPT_STAGE_COMPLETED)
+                    }
+                }
+            }
+        }
     }
 
     fun onToggleAutoUpdateCheck(enabled: Boolean) {

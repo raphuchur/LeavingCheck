@@ -19,7 +19,6 @@ export default function App() {
   const [isExporting, setIsExporting] = useState<boolean>(false);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
   const [phoneHighlighted, setPhoneHighlighted] = useState<boolean>(false);
-  const [showTutorial, setShowTutorial] = useState<boolean>(false);
 
   const phoneContainerRef = useRef<HTMLDivElement | null>(null);
   const state = useLeavingCheckState();
@@ -53,7 +52,21 @@ export default function App() {
   };
 
   const handleOpenTutorialFromBench = () => {
-    setShowTutorial(true);
+    state.openTutorial();
+    setPhoneHighlighted(true);
+    phoneContainerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    window.setTimeout(() => setPhoneHighlighted(false), 1200);
+  };
+
+  const handleSimulateFirstLaunchFromBench = () => {
+    state.simulateFirstAppLaunch();
+    setPhoneHighlighted(true);
+    phoneContainerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    window.setTimeout(() => setPhoneHighlighted(false), 1200);
+  };
+
+  const handleSimulateNextLaunchFromBench = () => {
+    state.simulateNextAppLaunch();
     setPhoneHighlighted(true);
     phoneContainerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     window.setTimeout(() => setPhoneHighlighted(false), 1200);
@@ -196,9 +209,12 @@ export default function App() {
                 onCancelUpdateDownload={state.cancelApkDownload}
                 onInstallUpdate={state.launchApkInstall}
                 onDismissUpdateBanner={state.dismissUpdateBanner}
-                showTutorial={showTutorial}
-                onOpenTutorial={() => setShowTutorial(true)}
-                onCloseTutorial={() => setShowTutorial(false)}
+                showTutorial={state.showTutorial}
+                onOpenTutorial={state.openTutorial}
+                onCloseTutorial={state.completeTutorial}
+                activePermissionPromptMode={state.activePermissionPromptMode}
+                onOpenPermissionsDialog={state.openPermissionsDialog}
+                onDismissPermissionPrompt={state.dismissPermissionPrompt}
               />
             </div>
 
@@ -230,6 +246,8 @@ export default function App() {
                 onUpdatePermissions={state.setPermissions}
                 onResetDemoData={state.resetDemoData}
                 onOpenTutorial={handleOpenTutorialFromBench}
+                onSimulateFirstLaunch={handleSimulateFirstLaunchFromBench}
+                onSimulateNextLaunch={handleSimulateNextLaunchFromBench}
                 installedAppVersion={state.installedAppVersion}
                 cachedApkBytes={state.cachedApkBytes}
                 onSimulateUpdateAvailable={handleSimulateUpdateFromBench}
