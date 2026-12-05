@@ -44,15 +44,34 @@ jobs:
         id: version
         shell: bash
         run: |
+          MIN_VERSION="1.2.4"
+
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             APP_VERSION="${GITHUB_REF#refs/tags/v}"
           else
-            APP_VERSION="1.2.1"
+            git fetch --tags --force --quiet 2>/dev/null || true
+
+            LATEST_TAG="$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sed 's/^v//' | sort -V | tail -n 1 || true)"
+
+            if [ -n "${LATEST_TAG}" ]; then
+              IFS='.' read -r T_MAJ T_MIN T_PAT <<< "${LATEST_TAG}"
+              NEXT_FROM_TAG="${T_MAJ}.${T_MIN}.$((10#${T_PAT} + 1))"
+              APP_VERSION="$(printf '%s\n%s\n' "${MIN_VERSION}" "${NEXT_FROM_TAG}" | sort -V | tail -n 1)"
+            else
+              APP_VERSION="${MIN_VERSION}"
+            fi
           fi
-          APP_VERSION_CODE="$((10200 + GITHUB_RUN_NUMBER))"
+
+          CLEAN_VER="${APP_VERSION%%-*}"
+          IFS='.' read -r V_MAJ V_MIN V_PAT <<< "${CLEAN_VER}"
+          V_MAJ="${V_MAJ:-1}"
+          V_MIN="${V_MIN:-0}"
+          V_PAT="${V_PAT:-0}"
+          APP_VERSION_CODE="$((10#${V_MAJ} * 1000000 + 10#${V_MIN} * 10000 + 10#${V_PAT} * 100 + (GITHUB_RUN_NUMBER % 100)))"
+
           echo "version_name=${APP_VERSION}" >> "$GITHUB_OUTPUT"
           echo "version_code=${APP_VERSION_CODE}" >> "$GITHUB_OUTPUT"
-          echo "APK-Version: leavingCheck_${APP_VERSION}.apk (Code ${APP_VERSION_CODE})"
+          echo "Letztes gefundenes Tag: ${LATEST_TAG:-keins} -> Neue APK-Version: leavingCheck_${APP_VERSION}.apk (Code ${APP_VERSION_CODE})"
 
       - name: JDK 17 einrichten
         uses: actions/setup-java@v4
@@ -114,10 +133,9 @@ jobs:
           NOTES_FILE="app/build/outputs/apk/release/changelog_v${APP_VERSION}.md"
           DEDICATED_FILE="changelogs/v${APP_VERSION}.md"
 
-          if [ -f "${DEDICATED_FILE}" ] && [ -s "${DEDICATED_FILE}" ]; then
-            cp "${DEDICATED_FILE}" "${NOTES_FILE}"
-          elif [ -f "CHANGELOG.md" ]; then
-            awk -v ver="${APP_VERSION}" '
+          extract_changelog_section() {
+            local target="$1"
+            awk -v ver="${target}" '
               BEGIN {
                 found = 0
                 escaped = ver
@@ -132,7 +150,16 @@ jobs:
                 }
               }
               found { print }
-            ' CHANGELOG.md | sed -e '/./,$!d' -e :a -e '/^\n*$/{$d;N;ba' -e '}' > "${NOTES_FILE}"
+            ' CHANGELOG.md | sed -e '/./,$!d' -e :a -e '/^\n*$/{$d;N;ba' -e '}'
+          }
+
+          if [ -f "${DEDICATED_FILE}" ] && [ -s "${DEDICATED_FILE}" ]; then
+            cp "${DEDICATED_FILE}" "${NOTES_FILE}"
+          elif [ -f "CHANGELOG.md" ]; then
+            extract_changelog_section "${APP_VERSION}" > "${NOTES_FILE}"
+            if [ ! -s "${NOTES_FILE}" ]; then
+              extract_changelog_section "Unreleased" > "${NOTES_FILE}"
+            fi
           fi
 
           if [ -s "${NOTES_FILE}" ]; then

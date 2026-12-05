@@ -18,13 +18,21 @@ Vorlage für neue Versionen (direkt unter dieser Kommentar-Box einfügen):
 - Kurze Beschreibung behobener Fehler
 -->
 
+## [1.2.4] – 2026-12-05
+
+### Neu
+- **In-App-Changelog bei Updates:** Die Update-Benachrichtigung auf dem Startbildschirm und die Update-Karte in den Einstellungen zeigen ab sofort alle Änderungen neuer Versionen strukturiert und aufklappbar an.
+- **Changelog-Archiv & automatische Release-Notes:** Vollständige Versionshistorie in `CHANGELOG.md` (inkl. nachgepflegter früherer Versionen), die von GitHub Actions automatisch in jedes Release übernommen wird.
+
+### Behoben
+- **Automatische Versionierung pro Build wiederhergestellt:** Die GitHub-Actions-Pipeline erhöht die Patch-Version ab `1.2.4` bei jedem neuen Build wieder automatisch anhand des letzten GitHub-Release-Tags (`1.2.4` → `1.2.5` → `1.2.6` …) inklusive streng steigendem Android-`versionCode`, sodass der In-App-Auto-Updater neue Releases wieder zuverlässig erkennt.
+
 ## [1.2.1] – 2026-12-04
 
 ### Neu
 - **Berechtigungs-Assistent beim Erststart:** Direkt nach dem Begrüßungs-Tutorial erscheint eine Übersichtskarte, die alle drei optionalen Android-Freigaben (Standort für Heim-WLAN, Hintergrund-Standort und App-Updates) vorab verständlich erklärt und ihren Status live anzeigt.
 - **Einmalige Erinnerung beim nächsten Start:** Wurden einzelne Berechtigungen beim ersten Start übersprungen, erinnert LeavingCheck beim nächsten App-Start einmalig gezielt an die noch fehlenden Freigaben – danach nicht erneut.
 - **Berechtigungen jederzeit in den Einstellungen:** Neuer Menüpunkt „Berechtigungen prüfen“ unter *Einstellungen → Updates & Hilfe* zum nachträglichen Einsehen und Freigeben.
-- **Changelog-Archiv & In-App-Changelog:** Strukturierte Versionshistorie in `CHANGELOG.md`, automatische Übernahme in GitHub-Releases sowie direkte, aufklappbare Changelog-Anzeige in jeder In-App-Update-Benachrichtigung.
 
 ### Behoben
 - Doppelte Funktions- und Deklarationsreste im Einstellungs-Sheet behoben, damit Release-Builds wieder sauber kompilieren.

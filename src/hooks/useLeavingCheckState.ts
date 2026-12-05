@@ -199,7 +199,7 @@ const DEFAULT_SETTINGS: AppSettingsState = {
   dismissedUpdateVersion: null,
 };
 
-const INITIAL_APP_VERSION = '1.2.1';
+const INITIAL_APP_VERSION = '1.2.4';
 
 function cleanMarkdownInline(text: string): string {
   return text
@@ -265,9 +265,9 @@ const SIMULATED_CHANGELOG_MARKDOWN = `### Neu
 const SIMULATED_CHANGELOG_LINES = parseReleaseChangelogLines(SIMULATED_CHANGELOG_MARKDOWN);
 
 const SIMULATED_LATEST_RELEASE: ReleaseUpdateInfo = {
-  versionName: '1.2.2',
-  tagName: 'v1.2.2',
-  releaseName: 'LeavingCheck v1.2.2',
+  versionName: '1.2.5',
+  tagName: 'v1.2.5',
+  releaseName: 'LeavingCheck v1.2.5',
   releaseNotes:
     SIMULATED_CHANGELOG_LINES.filter((line) => !line.isSectionHeader)
       .slice(0, 2)
@@ -275,7 +275,7 @@ const SIMULATED_LATEST_RELEASE: ReleaseUpdateInfo = {
       .join(' · ')
       .slice(0, 220),
   changelogLines: SIMULATED_CHANGELOG_LINES,
-  apkFileName: 'leavingCheck_1.2.2.apk',
+  apkFileName: 'leavingCheck_1.2.5.apk',
   apkSizeBytes: Math.round(7.6 * 1024 * 1024),
   htmlUrl: 'https://github.com/raphuchur/LeavingCheck/releases',
 };
@@ -2273,10 +2273,10 @@ export function useLeavingCheckState() {
         ? SIMULATED_LATEST_RELEASE
         : {
             ...SIMULATED_LATEST_RELEASE,
-            versionName: '1.2.3',
-            tagName: 'v1.2.3',
-            releaseName: 'LeavingCheck v1.2.3',
-            apkFileName: 'leavingCheck_1.2.3.apk',
+            versionName: '1.2.6',
+            tagName: 'v1.2.6',
+            releaseName: 'LeavingCheck v1.2.6',
+            apkFileName: 'leavingCheck_1.2.6.apk',
           };
     setSettings((prev) => ({
       ...prev,
