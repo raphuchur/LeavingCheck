@@ -18,6 +18,14 @@ Vorlage für neue Versionen (direkt unter dieser Kommentar-Box einfügen):
 - Kurze Beschreibung behobener Fehler
 -->
 
+## [1.3.0] – 2026-12-05
+
+### Neu
+- **Intelligente Zuordnung für neue NFC-Tags:** Beim Scannen eines unbekannten NFC-Tags prüft LeavingCheck automatisch anhand des aktuellen WLANs, in welchem Zuhause du dich befindest, und fragt nach, ob ein bestehender Prüfpunkt ohne Tag ausgestattet oder ein neuer Prüfpunkt angelegt werden soll.
+- **Direktes Anlegen bei vollständiger Ausstattung:** Haben bereits alle Prüfpunkte im erkannten (oder gewählten) Zuhause einen NFC-Tag, wird ohne Umweg direkt ein neuer Prüfpunkt angelegt.
+- **Explizite Zuhause-Auswahl ohne WLAN-Treffer:** Kann das aktuelle WLAN keinem gespeicherten Zuhause zugeordnet werden (z. B. unterwegs oder im Mobilfunknetz), fragt die App bei mehreren Zuhause zuerst nach dem gewünschten Zuhause.
+- **Sofortige UID-Verknüpfung & direktes Beschreiben:** Nach der Auswahl wird die Hardware-UID sofort mit dem Prüfpunkt verknüpft – der bestehende Abhak-Status bleibt dabei unverändert. Im selben Schritt bietet die App direkt an, den Tag optional im v3-Format inkl. Heim-WLAN zu beschreiben.
+
 ## [1.2.4] – 2026-12-05
 
 ### Neu

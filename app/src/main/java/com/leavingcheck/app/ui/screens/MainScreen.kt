@@ -40,7 +40,7 @@ import com.leavingcheck.app.i18n.LocalAppStrings
 import com.leavingcheck.app.ui.components.AddOrRenameItemDialog
 import com.leavingcheck.app.ui.components.CheckItemRow
 import com.leavingcheck.app.ui.components.HomeSelectorBar
-import com.leavingcheck.app.ui.components.NewNfcTagNameDialog
+import com.leavingcheck.app.ui.components.UnknownNfcTagSetupDialog
 import com.leavingcheck.app.ui.components.OnboardingTutorialDialog
 import com.leavingcheck.app.ui.components.PermissionOnboardingDialog
 import com.leavingcheck.app.ui.components.SettingsBottomSheet
@@ -304,11 +304,18 @@ fun MainScreen(viewModel: LeavingCheckViewModel) {
         )
     }
 
-    uiState.pendingNewNfcItem?.let { created ->
-        NewNfcTagNameDialog(
-            createdItem = created,
-            onConfirmName = viewModel::onConfirmNewNfcItemName,
-            onDismissKeepAutoName = viewModel::onDismissNewNfcItemDialog
+    uiState.pendingUnknownNfcTag?.let { pendingUnknown ->
+        UnknownNfcTagSetupDialog(
+            pending = pendingUnknown,
+            homes = uiState.homes,
+            allItems = uiState.allItems,
+            writeStatus = uiState.nfcWriteStatus,
+            onSelectHome = viewModel::onSelectHomeForUnknownTag,
+            onBackToHomeSelect = viewModel::onBackToHomeSelectForUnknownTag,
+            onEquipExistingItem = viewModel::onEquipExistingItemWithUnknownTag,
+            onCreateNewItem = viewModel::onCreateNewItemWithUnknownTag,
+            onConfirmDirectName = viewModel::onConfirmDirectNewNfcItemName,
+            onDismiss = viewModel::onDismissUnknownNfcTagDialog
         )
     }
 

@@ -108,6 +108,24 @@ data class PermissionStatusSnapshot(
         get() = fineLocationGranted && backgroundLocationGranted && installPackagesGranted
 }
 
+enum class UnknownNfcTagStep {
+    SELECT_HOME,
+    CHOOSE_ACTION,
+    NAME_DIRECT,
+    OFFER_WRITE
+}
+
+data class PendingUnknownNfcTag(
+    val tagUidHex: String,
+    val tagDetails: NfcTagDetails? = null,
+    val detectedWifiSsid: String? = null,
+    val wifiMatchedHomeId: String? = null,
+    val selectedHomeId: String? = null,
+    val step: UnknownNfcTagStep = UnknownNfcTagStep.SELECT_HOME,
+    val linkedItem: CheckItem? = null,
+    val linkedHome: HomeProfile? = null
+)
+
 data class LeavingCheckUiState(
     val homes: List<HomeProfile> = listOf(
         HomeProfile(
@@ -118,7 +136,7 @@ data class LeavingCheckUiState(
     ),
     val allItems: List<CheckItem> = emptyList(),
     val settings: AppSettingsState = AppSettingsState(),
-    val pendingNewNfcItem: CheckItem? = null,
+    val pendingUnknownNfcTag: PendingUnknownNfcTag? = null,
     val pendingTagRewrite: PendingTagRewrite? = null,
     val nfcWriteStatus: NfcWriteStatus = NfcWriteStatus.Idle,
     val nfcInspectState: NfcInspectState = NfcInspectState(),
@@ -169,7 +187,7 @@ class LeavingCheckViewModel(
     private fun strings(): AppStrings =
         localizationManager.getStrings(uiState.value.settings.languageCode)
 
-    private val pendingNewNfcItem = MutableStateFlow<CheckItem?>(null)
+    private val pendingUnknownNfcTag = MutableStateFlow<PendingUnknownNfcTag?>(null)
     private val pendingTagRewrite = MutableStateFlow<PendingTagRewrite?>(null)
     private val nfcWriteStatus = MutableStateFlow<NfcWriteStatus>(NfcWriteStatus.Idle)
     private val nfcInspectState = MutableStateFlow(NfcInspectState())
@@ -194,16 +212,16 @@ class LeavingCheckViewModel(
 
     private val baseUiState = combine(
         repository.dataFlow,
-        pendingNewNfcItem,
+        pendingUnknownNfcTag,
         pendingTagRewrite,
         nfcWriteStatus,
         showTutorialReplay
-    ) { persisted, pendingNfc, pendingRewrite, writeStatus, tutorialReplay ->
+    ) { persisted, pendingUnknown, pendingRewrite, writeStatus, tutorialReplay ->
         LeavingCheckUiState(
             homes = persisted.homes,
             allItems = persisted.items,
             settings = persisted.settings,
-            pendingNewNfcItem = pendingNfc,
+            pendingUnknownNfcTag = pendingUnknown,
             pendingTagRewrite = pendingRewrite,
             nfcWriteStatus = writeStatus,
             isLoaded = true,
@@ -482,6 +500,9 @@ class LeavingCheckViewModel(
                     )
                     onHapticTrigger()
                     val wasRewritePrompt = pendingTagRewrite.value?.item?.id == targetItem.id
+                    val wasUnknownTagWrite =
+                        pendingUnknownNfcTag.value?.step == UnknownNfcTagStep.OFFER_WRITE &&
+                            pendingUnknownNfcTag.value?.linkedItem?.id == targetItem.id
                     if (wasRewritePrompt) {
                         pendingTagRewrite.value = null
                         nfcWriteStatus.value = NfcWriteStatus.Idle
@@ -499,6 +520,28 @@ class LeavingCheckViewModel(
                             )
                             else -> s.format(
                                 "snackbar.nfc_tag_updated",
+                                "title" to targetItem.title,
+                                "home" to targetHome.name
+                            )
+                        }
+                        _snackbarMessages.tryEmit(msg)
+                    } else if (wasUnknownTagWrite) {
+                        pendingUnknownNfcTag.value = null
+                        nfcWriteStatus.value = NfcWriteStatus.Idle
+                        val msg = when {
+                            result.wifiSsidIncluded != null -> s.format(
+                                "snackbar.nfc_written_wifi",
+                                "title" to targetItem.title,
+                                "home" to targetHome.name,
+                                "wifi" to result.wifiSsidIncluded
+                            )
+                            result.wifiOmittedDueToSpace -> s.format(
+                                "snackbar.nfc_written_no_wifi_space",
+                                "title" to targetItem.title,
+                                "home" to targetHome.name
+                            )
+                            else -> s.format(
+                                "snackbar.nfc_written",
                                 "title" to targetItem.title,
                                 "home" to targetHome.name
                             )
@@ -623,9 +666,37 @@ class LeavingCheckViewModel(
                     _snackbarMessages.tryEmit(msg)
                 }
 
+                is NfcScanResult.NeedsUnknownTagSetup -> {
+                    onHapticTrigger()
+                    val autoHome = result.autoSelectedHome
+                    pendingUnknownNfcTag.value = PendingUnknownNfcTag(
+                        tagUidHex = result.tagUidHex,
+                        tagDetails = result.tagDetails,
+                        detectedWifiSsid = result.detectedWifiSsid,
+                        wifiMatchedHomeId = result.wifiMatchedHome?.id,
+                        selectedHomeId = autoHome?.id,
+                        step = if (autoHome != null) {
+                            UnknownNfcTagStep.CHOOSE_ACTION
+                        } else {
+                            UnknownNfcTagStep.SELECT_HOME
+                        }
+                    )
+                }
+
                 is NfcScanResult.CreatedNew -> {
                     onHapticTrigger()
-                    pendingNewNfcItem.value = result.item
+                    val wifiMatched = result.detectedWifiSsid != null &&
+                        result.home.matchesWifiSsid(result.detectedWifiSsid)
+                    pendingUnknownNfcTag.value = PendingUnknownNfcTag(
+                        tagUidHex = result.item.nfcTagUid ?: "",
+                        tagDetails = result.item.tagDetails,
+                        detectedWifiSsid = result.detectedWifiSsid,
+                        wifiMatchedHomeId = if (wifiMatched) result.home.id else null,
+                        selectedHomeId = result.home.id,
+                        step = UnknownNfcTagStep.NAME_DIRECT,
+                        linkedItem = result.item,
+                        linkedHome = result.home
+                    )
                 }
 
                 null -> {
@@ -635,31 +706,148 @@ class LeavingCheckViewModel(
         }
     }
 
-    fun onConfirmNewNfcItemName(title: String) {
-        val pending = pendingNewNfcItem.value ?: return
-        pendingNewNfcItem.value = null
-        val trimmed = title.trim()
-        val s = strings()
-        if (trimmed.isNotEmpty()) {
+    fun onSelectHomeForUnknownTag(homeId: String) {
+        val current = pendingUnknownNfcTag.value ?: return
+        val hasUntaggedInHome = uiState.value.allItems.any {
+            it.homeId == homeId && it.nfcTagUid.isNullOrBlank()
+        }
+        if (hasUntaggedInHome) {
+            pendingUnknownNfcTag.value = current.copy(
+                selectedHomeId = homeId,
+                step = UnknownNfcTagStep.CHOOSE_ACTION
+            )
+        } else {
+            // No untagged checkpoints left in selected home -> directly create a new unchecked item
             viewModelScope.launch {
-                repository.renameItem(pending.id, trimmed)
-                _snackbarMessages.tryEmit(
-                    s.format("snackbar.nfc_created_named", "title" to trimmed)
+                val createdPair = repository.createItemForUnknownTag(
+                    homeId = homeId,
+                    title = null,
+                    rawUid = current.tagUidHex,
+                    tagDetails = current.tagDetails
+                ) ?: return@launch
+                val (created, home) = createdPair
+                pendingUnknownNfcTag.value = current.copy(
+                    selectedHomeId = home.id,
+                    step = UnknownNfcTagStep.NAME_DIRECT,
+                    linkedItem = created,
+                    linkedHome = home
                 )
             }
-        } else {
+        }
+    }
+
+    fun onBackToHomeSelectForUnknownTag() {
+        val current = pendingUnknownNfcTag.value ?: return
+        pendingUnknownNfcTag.value = current.copy(
+            selectedHomeId = null,
+            step = UnknownNfcTagStep.SELECT_HOME
+        )
+    }
+
+    fun onEquipExistingItemWithUnknownTag(itemId: String) {
+        val current = pendingUnknownNfcTag.value ?: return
+        viewModelScope.launch {
+            val linked = repository.linkUnknownTagToExistingItem(
+                itemId = itemId,
+                rawUid = current.tagUidHex,
+                tagDetails = current.tagDetails
+            ) ?: return@launch
+            val (updatedItem, targetHome) = linked
+            nfcWriteStatus.value = NfcWriteStatus.ReadyToWrite(
+                targetItem = updatedItem,
+                homeName = targetHome.name
+            )
+            pendingUnknownNfcTag.value = current.copy(
+                selectedHomeId = targetHome.id,
+                step = UnknownNfcTagStep.OFFER_WRITE,
+                linkedItem = updatedItem,
+                linkedHome = targetHome
+            )
             _snackbarMessages.tryEmit(
-                s.format("snackbar.nfc_created_default", "title" to pending.title)
+                strings().format(
+                    "snackbar.nfc_linked_existing",
+                    "title" to updatedItem.title,
+                    "home" to targetHome.name
+                )
             )
         }
     }
 
-    fun onDismissNewNfcItemDialog() {
-        val pending = pendingNewNfcItem.value ?: return
-        pendingNewNfcItem.value = null
-        _snackbarMessages.tryEmit(
-            strings().format("snackbar.nfc_kept_default", "title" to pending.title)
-        )
+    fun onCreateNewItemWithUnknownTag(title: String) {
+        val current = pendingUnknownNfcTag.value ?: return
+        val targetHomeId = current.selectedHomeId ?: uiState.value.activeHome.id
+        viewModelScope.launch {
+            val createdPair = repository.createItemForUnknownTag(
+                homeId = targetHomeId,
+                title = title,
+                rawUid = current.tagUidHex,
+                tagDetails = current.tagDetails
+            ) ?: return@launch
+            val (created, targetHome) = createdPair
+            nfcWriteStatus.value = NfcWriteStatus.ReadyToWrite(
+                targetItem = created,
+                homeName = targetHome.name
+            )
+            pendingUnknownNfcTag.value = current.copy(
+                selectedHomeId = targetHome.id,
+                step = UnknownNfcTagStep.OFFER_WRITE,
+                linkedItem = created,
+                linkedHome = targetHome
+            )
+            _snackbarMessages.tryEmit(
+                strings().format(
+                    "snackbar.nfc_created_unlinked_check",
+                    "title" to created.title,
+                    "home" to targetHome.name
+                )
+            )
+        }
+    }
+
+    fun onConfirmDirectNewNfcItemName(title: String) {
+        val current = pendingUnknownNfcTag.value ?: return
+        val created = current.linkedItem ?: return
+        val targetHome = current.linkedHome
+            ?: uiState.value.homes.firstOrNull { it.id == created.homeId }
+            ?: uiState.value.activeHome
+        val trimmed = title.trim()
+
+        viewModelScope.launch {
+            val finalItem = if (trimmed.isNotEmpty() && trimmed != created.title) {
+                repository.renameItem(created.id, trimmed)
+                created.copy(title = trimmed)
+            } else {
+                created
+            }
+            nfcWriteStatus.value = NfcWriteStatus.ReadyToWrite(
+                targetItem = finalItem,
+                homeName = targetHome.name
+            )
+            pendingUnknownNfcTag.value = current.copy(
+                step = UnknownNfcTagStep.OFFER_WRITE,
+                linkedItem = finalItem,
+                linkedHome = targetHome
+            )
+            _snackbarMessages.tryEmit(
+                strings().format(
+                    "snackbar.nfc_created_unlinked_check",
+                    "title" to finalItem.title,
+                    "home" to targetHome.name
+                )
+            )
+        }
+    }
+
+    fun onDismissUnknownNfcTagDialog() {
+        val current = pendingUnknownNfcTag.value ?: return
+        pendingUnknownNfcTag.value = null
+        if (current.step == UnknownNfcTagStep.OFFER_WRITE) {
+            nfcWriteStatus.value = NfcWriteStatus.Idle
+        } else if (current.step == UnknownNfcTagStep.NAME_DIRECT && current.linkedItem != null) {
+            _snackbarMessages.tryEmit(
+                strings().format("snackbar.nfc_kept_default", "title" to current.linkedItem.title)
+            )
+        }
     }
 
     fun onToggleHomeWifiReset(enabled: Boolean) {

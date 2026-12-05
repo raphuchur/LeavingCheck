@@ -46,6 +46,7 @@ import {
   NfcWriteState,
   PendingBackupImport,
   PendingTagRewrite,
+  PendingUnknownNfcTag,
   PermissionPromptMode,
   ReleaseChangelogLine,
   ReleaseUpdateInfo,
@@ -75,7 +76,7 @@ interface MobilePreviewPhoneProps {
   simulatedCurrentSsid: string | null;
   permissions: WifiPermissionState;
   onUpdatePermissions: (next: WifiPermissionState) => void;
-  pendingNewNfcItem: CheckItem | null;
+  pendingUnknownNfcTag: PendingUnknownNfcTag | null;
   pendingTagRewrite: PendingTagRewrite | null;
   pendingBackupImport: PendingBackupImport | null;
   nfcWriteState: NfcWriteState;
@@ -100,8 +101,12 @@ interface MobilePreviewPhoneProps {
   onStopNfcInspectMode: () => void;
   onClearNfcInspectResult: () => void;
   onManualReset: () => void;
-  onConfirmNewNfcName: (title: string) => void;
-  onDismissNewNfcDialog: () => void;
+  onSelectHomeForUnknownTag: (homeId: string) => void;
+  onBackToHomeSelectForUnknownTag: () => void;
+  onEquipExistingItemWithUnknownTag: (itemId: string) => void;
+  onCreateNewItemWithUnknownTag: (title: string) => void;
+  onConfirmDirectNewNfcItemName: (title: string) => void;
+  onDismissUnknownNfcTagDialog: () => void;
   onDismissPendingTagRewrite: () => void;
   onSimulateRewriteTap: (tagUidHex: string) => void;
   onToggleHomeWifiReset: (enabled: boolean) => void;
@@ -140,7 +145,7 @@ export function MobilePreviewPhone({
   simulatedCurrentSsid,
   permissions,
   onUpdatePermissions,
-  pendingNewNfcItem,
+  pendingUnknownNfcTag,
   pendingTagRewrite,
   pendingBackupImport,
   nfcWriteState,
@@ -165,8 +170,12 @@ export function MobilePreviewPhone({
   onStopNfcInspectMode,
   onClearNfcInspectResult,
   onManualReset,
-  onConfirmNewNfcName,
-  onDismissNewNfcDialog,
+  onSelectHomeForUnknownTag,
+  onBackToHomeSelectForUnknownTag,
+  onEquipExistingItemWithUnknownTag,
+  onCreateNewItemWithUnknownTag,
+  onConfirmDirectNewNfcItemName,
+  onDismissUnknownNfcTagDialog,
   onDismissPendingTagRewrite,
   onSimulateRewriteTap,
   onToggleHomeWifiReset,
@@ -212,6 +221,7 @@ export function MobilePreviewPhone({
   const [renameHomeTarget, setRenameHomeTarget] = useState<HomeProfile | null>(null);
   const [renameHomeValue, setRenameHomeValue] = useState('');
   const [nfcDialogValue, setNfcDialogValue] = useState('');
+  const [unknownTagActionMode, setUnknownTagActionMode] = useState<'existing' | 'new'>('existing');
   const [showSettingsSheet, setShowSettingsSheet] = useState(false);
   const [settingsView, setSettingsView] = useState<
     'overview' | 'homes' | 'reset' | 'appearance' | 'backup' | 'updatesHelp'
@@ -289,11 +299,16 @@ export function MobilePreviewPhone({
   }, [pendingBackupImport]);
 
   useEffect(() => {
-    if (pendingNewNfcItem) {
+    if (pendingUnknownNfcTag) {
       setNfcDialogValue('');
-      window.setTimeout(() => nfcInputRef.current?.focus(), 40);
+      if (pendingUnknownNfcTag.step === 'choose_action') {
+        setUnknownTagActionMode('existing');
+      }
+      if (pendingUnknownNfcTag.step === 'name_direct') {
+        window.setTimeout(() => nfcInputRef.current?.focus(), 40);
+      }
     }
-  }, [pendingNewNfcItem]);
+  }, [pendingUnknownNfcTag?.tagUidHex, pendingUnknownNfcTag?.step, pendingUnknownNfcTag?.selectedHomeId]);
 
   useEffect(() => {
     if (showAddDialog) {
@@ -1245,57 +1260,351 @@ export function MobilePreviewPhone({
         </div>
       )}
 
-      {/* Dialog: Auto-Created New NFC Tag */}
-      {pendingNewNfcItem && (
-        <div className="absolute inset-0 z-30 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-xs">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              onConfirmNewNfcName(nfcDialogValue);
-            }}
-            className="w-full max-w-sm rounded-3xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-700 dark:bg-slate-900"
-          >
-            <div className="flex items-center gap-2 text-blue-700 dark:text-blue-400">
-              <Nfc className="h-5 w-5" aria-hidden="true" />
-              <span className="font-mono text-xs tabular-nums">
-                {pendingNewNfcItem.nfcTagUid}
-              </span>
+      {/* Dialog: Unknown NFC Tag Setup (Wi-Fi Home Detection -> Equip Existing / Create New -> Optional v3 Write) */}
+      {pendingUnknownNfcTag && (() => {
+        const selectedHome =
+          homes.find((h) => h.id === pendingUnknownNfcTag.selectedHomeId) ??
+          pendingUnknownNfcTag.linkedHome ??
+          activeHome;
+        const untaggedItemsInHome = allItems.filter(
+          (item) => item.homeId === selectedHome.id && !item.nfcTagUid
+        );
+        const linkedItem = pendingUnknownNfcTag.linkedItem;
+        const linkedHome = pendingUnknownNfcTag.linkedHome ?? selectedHome;
+        const matchedViaWifi =
+          pendingUnknownNfcTag.wifiMatchedHomeId !== null &&
+          pendingUnknownNfcTag.wifiMatchedHomeId === selectedHome.id &&
+          Boolean(pendingUnknownNfcTag.detectedWifiSsid);
+
+        return (
+          <div className="absolute inset-0 z-30 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
+            <div className="w-full max-w-sm rounded-3xl border border-slate-200 bg-white p-5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+              {/* Tag UID Header */}
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-blue-700 dark:text-blue-400">
+                  <Nfc className="h-4.5 w-4.5 shrink-0" aria-hidden="true" />
+                  <span className="font-mono text-xs tabular-nums">
+                    {pendingUnknownNfcTag.tagUidHex}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={onDismissUnknownNfcTagDialog}
+                  aria-label={i18n.t('dialog.cancel')}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {/* STEP 1: SELECT HOME (unmatched Wi-Fi + multiple homes) */}
+              {pendingUnknownNfcTag.step === 'select_home' && (
+                <div>
+                  <h3 className="mt-2 text-lg font-semibold leading-snug text-slate-900 dark:text-slate-50">
+                    {i18n.t('dialog.unknown_nfc_select_home_title')}
+                  </h3>
+                  <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+                    {pendingUnknownNfcTag.detectedWifiSsid
+                      ? i18n.t('dialog.unknown_nfc_select_home_desc_wifi', {
+                          wifi: pendingUnknownNfcTag.detectedWifiSsid,
+                        })
+                      : i18n.t('dialog.unknown_nfc_select_home_desc_no_wifi')}
+                  </p>
+
+                  <div className="mt-4 max-h-[240px] space-y-2 overflow-y-auto pr-0.5">
+                    {homes.map((home) => {
+                      const untaggedCount = allItems.filter(
+                        (item) => item.homeId === home.id && !item.nfcTagUid
+                      ).length;
+                      const countLabel =
+                        untaggedCount === 0
+                          ? i18n.t('dialog.unknown_nfc_home_all_tagged')
+                          : untaggedCount === 1
+                            ? i18n.t('dialog.unknown_nfc_home_untagged_one')
+                            : i18n.t('dialog.unknown_nfc_home_untagged_many', {
+                                count: untaggedCount,
+                              });
+                      return (
+                        <button
+                          key={home.id}
+                          type="button"
+                          onClick={() => onSelectHomeForUnknownTag(home.id)}
+                          className="flex min-h-[52px] w-full items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-left transition-colors hover:border-blue-400 hover:bg-blue-50/60 active:scale-[0.99] dark:border-slate-700 dark:bg-slate-800/70 dark:hover:border-blue-500 dark:hover:bg-blue-950/40"
+                        >
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            <Home
+                              className="h-4 w-4 shrink-0 text-blue-700 dark:text-blue-400"
+                              aria-hidden="true"
+                            />
+                            <div className="min-w-0">
+                              <div className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
+                                {home.name}
+                              </div>
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                                {countLabel}
+                              </div>
+                            </div>
+                          </div>
+                          <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="mt-4 flex justify-end">
+                    <button
+                      type="button"
+                      onClick={onDismissUnknownNfcTagDialog}
+                      className="min-h-[40px] rounded-lg px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+                    >
+                      {i18n.t('dialog.cancel')}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* STEP 2: CHOOSE ACTION (Equip existing untagged item vs. create new item) */}
+              {pendingUnknownNfcTag.step === 'choose_action' && (
+                <div>
+                  <h3 className="mt-2 text-lg font-semibold leading-snug text-slate-900 dark:text-slate-50">
+                    {i18n.t('dialog.unknown_nfc_choose_title')}
+                  </h3>
+
+                  <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+                    <span className="inline-flex items-center gap-1.5">
+                      {matchedViaWifi ? (
+                        <Wifi className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                      ) : (
+                        <Home className="h-3.5 w-3.5 shrink-0 text-blue-600 dark:text-blue-400" />
+                      )}
+                      <span>
+                        {matchedViaWifi && pendingUnknownNfcTag.detectedWifiSsid
+                          ? i18n.t('dialog.unknown_nfc_wifi_context', {
+                              home: selectedHome.name,
+                              wifi: pendingUnknownNfcTag.detectedWifiSsid,
+                            })
+                          : i18n.t('dialog.unknown_nfc_home_context', {
+                              home: selectedHome.name,
+                            })}
+                      </span>
+                    </span>
+                    {homes.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={onBackToHomeSelectForUnknownTag}
+                        className="font-medium text-blue-700 hover:underline dark:text-blue-400"
+                      >
+                        {i18n.t('dialog.unknown_nfc_change_home')}
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Segmented Toggle */}
+                  <div className="mt-3.5 grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
+                    <button
+                      type="button"
+                      onClick={() => setUnknownTagActionMode('existing')}
+                      className={`min-h-[38px] rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                        unknownTagActionMode === 'existing'
+                          ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-slate-50'
+                          : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+                      }`}
+                    >
+                      {i18n.t('dialog.unknown_nfc_mode_existing')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUnknownTagActionMode('new');
+                        window.setTimeout(() => nfcInputRef.current?.focus(), 30);
+                      }}
+                      className={`min-h-[38px] rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                        unknownTagActionMode === 'new'
+                          ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-slate-50'
+                          : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+                      }`}
+                    >
+                      {i18n.t('dialog.unknown_nfc_mode_new')}
+                    </button>
+                  </div>
+
+                  {unknownTagActionMode === 'existing' ? (
+                    <div className="mt-3">
+                      <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                        {i18n.t('dialog.unknown_nfc_existing_hint')}
+                      </p>
+                      <div className="mt-2.5 max-h-[200px] space-y-1.5 overflow-y-auto pr-0.5">
+                        {untaggedItemsInHome.map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => onEquipExistingItemWithUnknownTag(item.id)}
+                            className="flex min-h-[46px] w-full items-center justify-between gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-left transition-colors hover:border-blue-400 hover:bg-blue-50/60 active:scale-[0.99] dark:border-slate-700 dark:bg-slate-800/70 dark:hover:border-blue-500 dark:hover:bg-blue-950/40"
+                          >
+                            <div className="flex min-w-0 items-center gap-2.5">
+                              {item.isChecked ? (
+                                <CheckCircle2
+                                  className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400"
+                                  aria-hidden="true"
+                                />
+                              ) : (
+                                <Circle
+                                  className="h-4 w-4 shrink-0 text-slate-400"
+                                  aria-hidden="true"
+                                />
+                              )}
+                              <span className="truncate text-sm font-medium text-slate-900 dark:text-slate-100">
+                                {item.title}
+                              </span>
+                            </div>
+                            <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
+                          </button>
+                        ))}
+                      </div>
+                      <div className="mt-4 flex justify-end">
+                        <button
+                          type="button"
+                          onClick={onDismissUnknownNfcTagDialog}
+                          className="min-h-[40px] rounded-lg px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+                        >
+                          {i18n.t('dialog.cancel')}
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        onCreateNewItemWithUnknownTag(nfcDialogValue);
+                      }}
+                      className="mt-3"
+                    >
+                      <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                        {i18n.t('dialog.unknown_nfc_new_hint')}
+                      </p>
+                      <input
+                        ref={nfcInputRef}
+                        type="text"
+                        value={nfcDialogValue}
+                        onChange={(e) => setNfcDialogValue(e.target.value)}
+                        placeholder={i18n.t('dialog.new_nfc_placeholder')}
+                        className="mt-2.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                      />
+                      <div className="mt-4 flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={onDismissUnknownNfcTagDialog}
+                          className="min-h-[40px] rounded-lg px-3.5 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+                        >
+                          {i18n.t('dialog.cancel')}
+                        </button>
+                        <button
+                          type="submit"
+                          className="min-h-[40px] rounded-lg bg-blue-700 px-4 py-2 text-sm font-medium text-white hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
+                        >
+                          {i18n.t('dialog.unknown_nfc_create_btn')}
+                        </button>
+                      </div>
+                    </form>
+                  )}
+                </div>
+              )}
+
+              {/* STEP 3: NAME DIRECT (All items already tagged -> created directly, now name it) */}
+              {pendingUnknownNfcTag.step === 'name_direct' && linkedItem && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    onConfirmDirectNewNfcItemName(nfcDialogValue);
+                  }}
+                >
+                  <h3 className="mt-2 text-lg font-semibold leading-snug text-slate-900 dark:text-slate-50">
+                    {i18n.t('dialog.unknown_nfc_direct_title')}
+                  </h3>
+                  <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+                    {i18n.t('dialog.unknown_nfc_direct_desc', { home: linkedHome.name })}
+                  </p>
+                  <input
+                    ref={nfcInputRef}
+                    type="text"
+                    value={nfcDialogValue}
+                    onChange={(e) => setNfcDialogValue(e.target.value)}
+                    placeholder={i18n.t('dialog.new_nfc_placeholder')}
+                    className="mt-3.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                  />
+                  <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">
+                    {i18n.t('dialog.new_nfc_fallback_hint', { title: linkedItem.title })}
+                  </p>
+                  <div className="mt-5 flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={onDismissUnknownNfcTagDialog}
+                      className="min-h-[40px] rounded-lg px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+                    >
+                      {i18n.t('dialog.later')}
+                    </button>
+                    <button
+                      type="submit"
+                      className="min-h-[40px] rounded-lg bg-blue-700 px-4 py-2 text-sm font-medium text-white hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
+                    >
+                      {i18n.t('dialog.save')}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {/* STEP 4: OFFER WRITE (UID already linked, optionally write NDEF v3 + Home Wi-Fi + AAR) */}
+              {pendingUnknownNfcTag.step === 'offer_write' && linkedItem && (
+                <div>
+                  <div className="mt-2.5 flex items-center gap-2 text-emerald-700 dark:text-emerald-400">
+                    <CheckCircle2 className="h-4.5 w-4.5 shrink-0" aria-hidden="true" />
+                    <span className="text-xs font-semibold">
+                      {i18n.t('dialog.unknown_nfc_write_linked_badge', {
+                        title: linkedItem.title,
+                      })}
+                    </span>
+                  </div>
+
+                  <h3 className="mt-2 text-lg font-semibold leading-snug text-slate-900 dark:text-slate-50">
+                    {i18n.t('dialog.unknown_nfc_write_title')}
+                  </h3>
+                  <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+                    {i18n.t('dialog.unknown_nfc_write_desc', { home: linkedHome.name })}
+                  </p>
+
+                  <div className="mt-3.5 flex items-start gap-2.5 rounded-2xl border border-blue-200 bg-blue-50 p-3 text-xs text-blue-900 dark:border-blue-800/80 dark:bg-blue-950/50 dark:text-blue-100">
+                    <Nfc
+                      className="mt-0.5 h-4 w-4 shrink-0 text-blue-700 dark:text-blue-400"
+                      aria-hidden="true"
+                    />
+                    <span className="leading-relaxed">
+                      {i18n.t('dialog.unknown_nfc_write_ready_hint')}
+                    </span>
+                  </div>
+
+                  <div className="mt-4 flex flex-col gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onSimulateRewriteTap(pendingUnknownNfcTag.tagUidHex)}
+                      className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-blue-700 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-blue-800 active:scale-[0.99] dark:bg-blue-600 dark:hover:bg-blue-500"
+                    >
+                      <Nfc className="h-4 w-4" aria-hidden="true" />
+                      <span>{i18n.t('dialog.unknown_nfc_write_simulate_btn')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onDismissUnknownNfcTagDialog}
+                      className="min-h-[42px] w-full rounded-xl px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+                    >
+                      {i18n.t('dialog.unknown_nfc_write_done_btn')}
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
-            <h3 className="mt-2 text-lg font-semibold text-slate-900 dark:text-slate-50">
-              {i18n.t('dialog.new_nfc_title')}
-            </h3>
-            <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-              {i18n.t('dialog.new_nfc_body_home', { home: activeHome.name })}
-            </p>
-            <input
-              ref={nfcInputRef}
-              type="text"
-              value={nfcDialogValue}
-              onChange={(e) => setNfcDialogValue(e.target.value)}
-              placeholder={i18n.t('dialog.new_nfc_placeholder')}
-              className="mt-3.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-            />
-            <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">
-              {i18n.t('dialog.new_nfc_fallback_hint', { title: pendingNewNfcItem.title })}
-            </p>
-            <div className="mt-5 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={onDismissNewNfcDialog}
-                className="min-h-[40px] rounded-lg px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
-              >
-                {i18n.t('dialog.later')}
-              </button>
-              <button
-                type="submit"
-                className="min-h-[40px] rounded-lg bg-blue-700 px-4 py-2 text-sm font-medium text-white hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
-              >
-                {i18n.t('dialog.save')}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+          </div>
+        );
+      })()}
 
       {/* Dialog: Outdated NFC Tag Rewrite Prompt (Checked off + Armed Write Mode) */}
       {pendingTagRewrite && (

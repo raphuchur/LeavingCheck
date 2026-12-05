@@ -219,6 +219,7 @@ export function HardwareTestBench({
               type="button"
               onClick={() => onSimulateNfcScan(generateRandomNfcUid())}
               className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-slate-800 active:scale-[0.98] dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white"
+              title="Prüft das oben gewählte WLAN, um das Zuhause automatisch zu erkennen"
             >
               <Nfc className="h-4 w-4" />
               <span>

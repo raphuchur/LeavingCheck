@@ -15,6 +15,7 @@ import com.leavingcheck.app.i18n.LANGUAGE_SYSTEM
 import com.leavingcheck.app.i18n.LocalizationManager
 import com.leavingcheck.app.nfc.LeavingCheckNfcPayload
 import com.leavingcheck.app.widget.LeavingCheckWidgetProvider
+import com.leavingcheck.app.wifi.WifiSsidReader
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -53,7 +54,16 @@ sealed interface NfcScanResult {
 
     data class CreatedNew(
         val item: CheckItem,
-        val home: HomeProfile
+        val home: HomeProfile,
+        val detectedWifiSsid: String? = null
+    ) : NfcScanResult
+
+    data class NeedsUnknownTagSetup(
+        val tagUidHex: String,
+        val tagDetails: NfcTagDetails? = null,
+        val detectedWifiSsid: String? = null,
+        val wifiMatchedHome: HomeProfile? = null,
+        val autoSelectedHome: HomeProfile? = null
     ) : NfcScanResult
 }
 
@@ -898,39 +908,186 @@ class LeavingCheckRepository(
                 }
                 cleaned + created
             } else if (normalizedUid != null) {
-                val strings = resolveStringsFor(prefs)
-                val prefix = strings["defaults.nfc_auto_prefix"]
-                val nextIndex = nextAutoNfcNumber(
-                    currentItems.filter { it.homeId == resolvedHome.id },
-                    prefix
-                )
-                val created = CheckItem(
-                    homeId = resolvedHome.id,
-                    title = "$prefix$nextIndex",
-                    nfcTagUid = normalizedUid,
-                    tagDetails = tagDetails,
-                    isChecked = true,
-                    lastCheckedTimestamp = now
-                )
-                result = NfcScanResult.CreatedNew(
-                    item = created,
-                    home = resolvedHome
-                )
-                currentItems + created
+                // Unknown NFC tag: inspect current Wi-Fi to determine which home the user is in
+                val currentWifiSsid = sanitizeSsid(WifiSsidReader.readCurrentSsid(context))
+                val wifiMatchedHome = currentWifiSsid?.let { ssid ->
+                    updatedHomes.firstOrNull { it.matchesWifiSsid(ssid) }
+                }
+                val resolvedUnknownTargetHome = wifiMatchedHome ?: updatedHomes.singleOrNull()
+
+                if (resolvedUnknownTargetHome != null) {
+                    val hasUntaggedCheckpoint = currentItems.any {
+                        it.homeId == resolvedUnknownTargetHome.id && it.nfcTagUid.isNullOrBlank()
+                    }
+                    if (hasUntaggedCheckpoint) {
+                        result = NfcScanResult.NeedsUnknownTagSetup(
+                            tagUidHex = normalizedUid,
+                            tagDetails = tagDetails,
+                            detectedWifiSsid = currentWifiSsid,
+                            wifiMatchedHome = wifiMatchedHome,
+                            autoSelectedHome = resolvedUnknownTargetHome
+                        )
+                        currentItems
+                    } else {
+                        // All checkpoints in target home already have a tag (or none exist):
+                        // directly create a new unchecked checkpoint and link the UID
+                        val strings = resolveStringsFor(prefs)
+                        val prefix = strings["defaults.nfc_auto_prefix"]
+                        val nextIndex = nextAutoNfcNumber(
+                            currentItems.filter { it.homeId == resolvedUnknownTargetHome.id },
+                            prefix
+                        )
+                        val created = CheckItem(
+                            homeId = resolvedUnknownTargetHome.id,
+                            title = "$prefix$nextIndex",
+                            nfcTagUid = normalizedUid,
+                            needsTagRewrite = true,
+                            tagDetails = tagDetails,
+                            isChecked = false,
+                            lastCheckedTimestamp = null
+                        )
+                        result = NfcScanResult.CreatedNew(
+                            item = created,
+                            home = resolvedUnknownTargetHome,
+                            detectedWifiSsid = currentWifiSsid
+                        )
+                        currentItems + created
+                    }
+                } else {
+                    // Wi-Fi did not match any saved home and multiple homes exist -> ask user explicitly
+                    result = NfcScanResult.NeedsUnknownTagSetup(
+                        tagUidHex = normalizedUid,
+                        tagDetails = tagDetails,
+                        detectedWifiSsid = currentWifiSsid,
+                        wifiMatchedHome = null,
+                        autoSelectedHome = null
+                    )
+                    currentItems
+                }
             } else {
                 currentItems
             }
 
+            val nextActiveHomeId = when (val r = result) {
+                is NfcScanResult.CreatedNew -> r.home.id
+                is NfcScanResult.NeedsUnknownTagSetup -> currentActiveId
+                else -> resolvedHome.id
+            }
+
             prefs[Keys.HOMES_JSON] = json.encodeToString(updatedHomes)
-            prefs[Keys.ACTIVE_HOME_ID] = resolvedHome.id
+            prefs[Keys.ACTIVE_HOME_ID] = nextActiveHomeId
             prefs[Keys.INITIALIZED] = true
             prefs[Keys.ITEMS_JSON] = json.encodeToString(updatedItems)
         }
 
-        if (result != null) {
+        if (result != null && result !is NfcScanResult.NeedsUnknownTagSetup) {
             LeavingCheckWidgetProvider.requestUpdate(context)
         }
         return result
+    }
+
+    suspend fun linkUnknownTagToExistingItem(
+        itemId: String,
+        rawUid: String,
+        tagDetails: NfcTagDetails? = null
+    ): Pair<CheckItem, HomeProfile>? {
+        val normalizedUid = rawUid.trim().uppercase().takeIf { it.isNotEmpty() } ?: return null
+        var linkedResult: Pair<CheckItem, HomeProfile>? = null
+
+        context.leavingCheckDataStore.edit { prefs ->
+            val currentHomes = decodeHomes(prefs)
+            val currentItems = decodeItems(prefs, currentHomes)
+            val targetItem = currentItems.firstOrNull { it.id == itemId } ?: return@edit
+            val targetHome = currentHomes.firstOrNull { it.id == targetItem.homeId } ?: currentHomes.first()
+
+            val updatedTarget = targetItem.copy(
+                nfcTagUid = normalizedUid,
+                needsTagRewrite = true,
+                tagWifiOmittedForSpace = false,
+                tagDetails = tagDetails ?: targetItem.tagDetails
+            )
+
+            val updatedItems = currentItems.map { item ->
+                when {
+                    item.id == itemId -> updatedTarget
+                    item.nfcTagUid.equals(normalizedUid, ignoreCase = true) -> item.copy(
+                        nfcTagUid = null,
+                        needsTagRewrite = false,
+                        tagWifiOmittedForSpace = false,
+                        tagDetails = null
+                    )
+                    else -> item
+                }
+            }
+
+            prefs[Keys.ACTIVE_HOME_ID] = targetHome.id
+            prefs[Keys.INITIALIZED] = true
+            prefs[Keys.ITEMS_JSON] = json.encodeToString(updatedItems)
+            linkedResult = updatedTarget to targetHome
+        }
+
+        if (linkedResult != null) {
+            LeavingCheckWidgetProvider.requestUpdate(context)
+        }
+        return linkedResult
+    }
+
+    suspend fun createItemForUnknownTag(
+        homeId: String,
+        title: String?,
+        rawUid: String,
+        tagDetails: NfcTagDetails? = null
+    ): Pair<CheckItem, HomeProfile>? {
+        val normalizedUid = rawUid.trim().uppercase().takeIf { it.isNotEmpty() } ?: return null
+        var createdResult: Pair<CheckItem, HomeProfile>? = null
+
+        context.leavingCheckDataStore.edit { prefs ->
+            val currentHomes = decodeHomes(prefs)
+            val targetHome = currentHomes.firstOrNull { it.id == homeId } ?: currentHomes.first()
+            val currentItems = decodeItems(prefs, currentHomes)
+            val strings = resolveStringsFor(prefs)
+            val prefix = strings["defaults.nfc_auto_prefix"]
+            val resolvedTitle = title?.trim()?.takeIf { it.isNotEmpty() } ?: run {
+                val nextIndex = nextAutoNfcNumber(
+                    currentItems.filter { it.homeId == targetHome.id },
+                    prefix
+                )
+                "$prefix$nextIndex"
+            }
+
+            val created = CheckItem(
+                homeId = targetHome.id,
+                title = resolvedTitle,
+                nfcTagUid = normalizedUid,
+                needsTagRewrite = true,
+                tagDetails = tagDetails,
+                isChecked = false,
+                lastCheckedTimestamp = null
+            )
+
+            val cleaned = currentItems.map { item ->
+                if (item.nfcTagUid.equals(normalizedUid, ignoreCase = true)) {
+                    item.copy(
+                        nfcTagUid = null,
+                        needsTagRewrite = false,
+                        tagWifiOmittedForSpace = false,
+                        tagDetails = null
+                    )
+                } else {
+                    item
+                }
+            }
+
+            prefs[Keys.ACTIVE_HOME_ID] = targetHome.id
+            prefs[Keys.INITIALIZED] = true
+            prefs[Keys.ITEMS_JSON] = json.encodeToString(cleaned + created)
+            createdResult = created to targetHome
+        }
+
+        if (createdResult != null) {
+            LeavingCheckWidgetProvider.requestUpdate(context)
+        }
+        return createdResult
     }
 
     suspend fun setHomeWifiResetEnabled(enabled: Boolean) {

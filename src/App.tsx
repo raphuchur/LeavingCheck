@@ -161,7 +161,7 @@ export default function App() {
                 simulatedCurrentSsid={state.simulatedCurrentSsid}
                 permissions={state.permissions}
                 onUpdatePermissions={state.setPermissions}
-                pendingNewNfcItem={state.pendingNewNfcItem}
+                pendingUnknownNfcTag={state.pendingUnknownNfcTag}
                 pendingTagRewrite={state.pendingTagRewrite}
                 pendingBackupImport={state.pendingBackupImport}
                 nfcWriteState={state.nfcWriteState}
@@ -186,8 +186,12 @@ export default function App() {
                 onStopNfcInspectMode={state.stopNfcInspectMode}
                 onClearNfcInspectResult={state.clearNfcInspectResult}
                 onManualReset={state.manualResetAll}
-                onConfirmNewNfcName={state.confirmNewNfcItemName}
-                onDismissNewNfcDialog={state.dismissNewNfcItemDialog}
+                onSelectHomeForUnknownTag={state.selectHomeForUnknownTag}
+                onBackToHomeSelectForUnknownTag={state.backToHomeSelectForUnknownTag}
+                onEquipExistingItemWithUnknownTag={state.equipExistingItemWithUnknownTag}
+                onCreateNewItemWithUnknownTag={state.createNewItemWithUnknownTag}
+                onConfirmDirectNewNfcItemName={state.confirmDirectNewNfcItemName}
+                onDismissUnknownNfcTagDialog={state.dismissUnknownNfcTagDialog}
                 onDismissPendingTagRewrite={state.dismissPendingTagRewrite}
                 onSimulateRewriteTap={(uid) => state.handleNfcScan(uid, { fromClosedApp: false })}
                 onToggleHomeWifiReset={state.toggleHomeWifiReset}

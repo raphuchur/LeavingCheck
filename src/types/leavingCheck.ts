@@ -89,6 +89,19 @@ export interface PendingTagRewrite {
   targetWifiSsid?: string | null;
 }
 
+export type UnknownNfcTagStep = 'select_home' | 'choose_action' | 'name_direct' | 'offer_write';
+
+export interface PendingUnknownNfcTag {
+  tagUidHex: string;
+  tagDetails?: NfcTagDetails | null;
+  detectedWifiSsid: string | null;
+  wifiMatchedHomeId: string | null;
+  selectedHomeId: string | null;
+  step: UnknownNfcTagStep;
+  linkedItem?: CheckItem | null;
+  linkedHome?: HomeProfile | null;
+}
+
 export interface SharedNfcTagPayload {
   version?: number;
   itemIdPrefix?: string;

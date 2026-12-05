@@ -12,6 +12,7 @@ import {
   NfcWriteState,
   PendingBackupImport,
   PendingTagRewrite,
+  PendingUnknownNfcTag,
   PermissionPromptMode,
   ReleaseChangelogLine,
   ReleaseUpdateInfo,
@@ -199,7 +200,7 @@ const DEFAULT_SETTINGS: AppSettingsState = {
   dismissedUpdateVersion: null,
 };
 
-const INITIAL_APP_VERSION = '1.2.4';
+const INITIAL_APP_VERSION = '1.3.0';
 
 function cleanMarkdownInline(text: string): string {
   return text
@@ -252,22 +253,19 @@ function parseReleaseChangelogLines(rawBody?: string | null): ReleaseChangelogLi
 }
 
 const SIMULATED_CHANGELOG_MARKDOWN = `### Neu
-- **Changelog in Update-Benachrichtigungen:** Alle Änderungen neuer Versionen erscheinen direkt im Update-Banner und in den Einstellungen.
-- **Automatisches Changelog-Archiv:** GitHub-Releases übernehmen die Versionshistorie automatisch aus \`CHANGELOG.md\`.
-- **Berechtigungs-Assistent:** Übersichtskarte beim Erststart und einmalige Erinnerung für noch fehlende Android-Freigaben.
+- **Intelligente Ersteinrichtung für neue NFC-Tags:** Unbekannte Tags erkennen automatisch per WLAN das aktuelle Zuhause und fragen, ob ein vorhandener Prüfpunkt ohne Tag ausgestattet oder ein neuer Prüfpunkt angelegt werden soll.
+- **Direktes Anlegen bei vollständiger Ausstattung:** Haben bereits alle Prüfpunkte im Zuhause einen NFC-Tag, wird direkt ein neuer Prüfpunkt angelegt.
+- **Sofortige UID-Verknüpfung & optionales Beschreiben:** Tags werden sofort per UID verknüpft (ohne den Haken zu verändern) und können im selben Schritt optional im v3-Format + Heim-WLAN beschrieben werden.
 
 ### Verbessert
-- Schnellere NFC-Tag-Erkennung und klarere Speicherbalken im NFC-Inspektor.
-
-### Behoben
-- Kleinere Darstellungs- und Stabilitätsverbesserungen beim Backup-Import.`;
+- Explizite Zuhause-Auswahl, wenn das aktuelle WLAN keinem gespeicherten Zuhause zugeordnet ist.`;
 
 const SIMULATED_CHANGELOG_LINES = parseReleaseChangelogLines(SIMULATED_CHANGELOG_MARKDOWN);
 
 const SIMULATED_LATEST_RELEASE: ReleaseUpdateInfo = {
-  versionName: '1.2.5',
-  tagName: 'v1.2.5',
-  releaseName: 'LeavingCheck v1.2.5',
+  versionName: '1.3.1',
+  tagName: 'v1.3.1',
+  releaseName: 'LeavingCheck v1.3.1',
   releaseNotes:
     SIMULATED_CHANGELOG_LINES.filter((line) => !line.isSectionHeader)
       .slice(0, 2)
@@ -275,10 +273,40 @@ const SIMULATED_LATEST_RELEASE: ReleaseUpdateInfo = {
       .join(' · ')
       .slice(0, 220),
   changelogLines: SIMULATED_CHANGELOG_LINES,
-  apkFileName: 'leavingCheck_1.2.5.apk',
-  apkSizeBytes: Math.round(7.6 * 1024 * 1024),
+  apkFileName: 'leavingCheck_1.3.1.apk',
+  apkSizeBytes: Math.round(7.7 * 1024 * 1024),
   htmlUrl: 'https://github.com/raphuchur/LeavingCheck/releases',
 };
+
+function buildBlankTagDetailsForUid(uidHex: string): NfcTagDetails {
+  const bytes = uidHex.split(':').filter(Boolean);
+  return {
+    uidHex,
+    uidByteLength: bytes.length || 7,
+    manufacturer: 'NXP Semiconductors',
+    chipModel: 'NTAG215',
+    nfcForumType: 'NFC Forum Type 2',
+    usedBytes: 0,
+    maxBytes: 504,
+    isWritable: true,
+    canMakeReadOnly: true,
+    isNdefFormatted: false,
+    technologies: ['NfcA', 'MifareUltralight', 'NdefFormatable'],
+    atqaHex: '0x44 0x00',
+    sakHex: '0x00',
+    maxTransceiveLength: 253,
+    ndefRecordCount: 0,
+    records: [],
+    leavingCheckFormatVersion: null,
+    leavingCheckItemIdPrefix: null,
+    leavingCheckHomeKey: null,
+    leavingCheckHomeName: null,
+    leavingCheckItemTitle: null,
+    leavingCheckWifiSsid: null,
+    aarPackageName: null,
+    inspectedAtEpochMillis: Date.now(),
+  };
+}
 
 function compareSemVer(a: string, b: string): number {
   const toParts = (raw: string) =>
@@ -553,7 +581,9 @@ export function useLeavingCheckState() {
     useState<boolean>(false);
   const [activePermissionPromptMode, setActivePermissionPromptMode] =
     useState<PermissionPromptMode | null>(null);
-  const [pendingNewNfcItem, setPendingNewNfcItem] = useState<CheckItem | null>(null);
+  const [pendingUnknownNfcTag, setPendingUnknownNfcTag] = useState<PendingUnknownNfcTag | null>(
+    null
+  );
   const [pendingTagRewrite, setPendingTagRewrite] = useState<PendingTagRewrite | null>(null);
   const [nfcWriteState, setNfcWriteState] = useState<NfcWriteState>({ status: 'idle' });
   const [nfcInspectState, setNfcInspectState] = useState<NfcInspectState>({
@@ -585,8 +615,10 @@ export function useLeavingCheckState() {
   const homesRef = useRef<HomeProfile[]>(homes);
   const itemsRef = useRef<CheckItem[]>(allItems);
   const settingsRef = useRef<AppSettingsState>(settings);
+  const simulatedCurrentSsidRef = useRef<string | null>(simulatedCurrentSsid);
   const nfcWriteStateRef = useRef<NfcWriteState>(nfcWriteState);
   const nfcInspectStateRef = useRef<NfcInspectState>(nfcInspectState);
+  const pendingUnknownNfcTagRef = useRef<PendingUnknownNfcTag | null>(pendingUnknownNfcTag);
   const pendingTagRewriteRef = useRef<PendingTagRewrite | null>(pendingTagRewrite);
   const permissionsRef = useRef<WifiPermissionState>(permissions);
   const i18nRef = useRef<AppTranslator>(i18n);
@@ -594,8 +626,10 @@ export function useLeavingCheckState() {
   homesRef.current = homes;
   itemsRef.current = allItems;
   settingsRef.current = settings;
+  simulatedCurrentSsidRef.current = simulatedCurrentSsid;
   nfcWriteStateRef.current = nfcWriteState;
   nfcInspectStateRef.current = nfcInspectState;
+  pendingUnknownNfcTagRef.current = pendingUnknownNfcTag;
   pendingTagRewriteRef.current = pendingTagRewrite;
   permissionsRef.current = permissions;
   i18nRef.current = i18n;
@@ -1247,6 +1281,9 @@ export function useLeavingCheckState() {
         );
 
         const wasRewritePrompt = pendingTagRewriteRef.current?.itemId === writeState.itemId;
+        const wasUnknownTagOfferWrite =
+          pendingUnknownNfcTagRef.current?.step === 'offer_write' &&
+          pendingUnknownNfcTagRef.current.linkedItem?.id === writeState.itemId;
         if (wasRewritePrompt) {
           setPendingTagRewrite(null);
           setNfcWriteState({ status: 'idle' });
@@ -1278,6 +1315,38 @@ export function useLeavingCheckState() {
             `NFC-Tag (${normalizedUid}) auf v3 für „${finalTitle}“ (${targetHome.name}${
               built.wifiSsidIncluded ? ` · WLAN ${built.wifiSsidIncluded}` : ''
             }) aktualisiert (${built.byteCount} Bytes)`
+          );
+        } else if (wasUnknownTagOfferWrite) {
+          setPendingUnknownNfcTag(null);
+          setNfcWriteState({ status: 'idle' });
+          if (built.wifiSsidIncluded) {
+            showSnackbar(
+              i18nRef.current.t('snackbar.nfc_written_wifi', {
+                title: finalTitle,
+                home: targetHome.name,
+                wifi: built.wifiSsidIncluded,
+              })
+            );
+          } else if (built.wifiOmittedDueToSpace) {
+            showSnackbar(
+              i18nRef.current.t('snackbar.nfc_written_no_wifi_space', {
+                title: finalTitle,
+                home: targetHome.name,
+              })
+            );
+          } else {
+            showSnackbar(
+              i18nRef.current.t('snackbar.nfc_written', {
+                title: finalTitle,
+                home: targetHome.name,
+              })
+            );
+          }
+          appendLog(
+            'nfc',
+            `Neuer Tag (${normalizedUid}) direkt im v3-Format (${built.byteCount} Bytes) + AAR für „${finalTitle}“ (${targetHome.name}${
+              built.wifiSsidIncluded ? ` · WLAN ${built.wifiSsidIncluded}` : ''
+            }) beschrieben`
           );
         } else {
           setNfcWriteState({
@@ -1802,60 +1871,346 @@ export function useLeavingCheckState() {
           );
         }
       } else {
-        const activeHomeObj =
-          currentHomes.find((h) => h.id === currentActiveId) ?? currentHomes[0];
-        const autoPrefix = i18nRef.current.t('defaults.nfc_auto_prefix');
-        const autoIndex = getNextAutoNfcIndex(
-          currentItems.filter((item) => item.homeId === activeHomeObj.id),
-          autoPrefix
-        );
-        const created: CheckItem = {
-          id: createId(),
-          homeId: activeHomeObj.id,
-          title: `${autoPrefix}${autoIndex}`,
-          nfcTagUid: normalizedUid,
-          isChecked: true,
-          lastCheckedTimestamp: now,
-        };
-        setAllItems((prev) => [...prev, created]);
-        setPendingNewNfcItem(created);
-        appendLog(
-          'nfc',
-          `Neuer Sticker (${normalizedUid}) → in „${activeHomeObj.name}“ als „${created.title}“ angelegt`
-        );
+        setPendingTagRewrite(null);
+        const blankDetails = buildBlankTagDetailsForUid(normalizedUid);
+        const detectedWifi = permissionsRef.current.fineLocationGranted
+          ? simulatedCurrentSsidRef.current?.trim() || null
+          : null;
+        const wifiMatchedHome = detectedWifi
+          ? currentHomes.find((home) =>
+              home.wifiSsids.some((s) => s.trim().toLowerCase() === detectedWifi.toLowerCase())
+            ) ?? null
+          : null;
+        const autoSelectedHome =
+          wifiMatchedHome ?? (currentHomes.length === 1 ? currentHomes[0] : null);
+
+        if (autoSelectedHome) {
+          const untaggedInHome = currentItems.filter(
+            (item) => item.homeId === autoSelectedHome.id && !item.nfcTagUid
+          );
+          if (untaggedInHome.length > 0) {
+            setPendingUnknownNfcTag({
+              tagUidHex: normalizedUid,
+              tagDetails: blankDetails,
+              detectedWifiSsid: detectedWifi,
+              wifiMatchedHomeId: wifiMatchedHome?.id ?? null,
+              selectedHomeId: autoSelectedHome.id,
+              step: 'choose_action',
+              linkedItem: null,
+              linkedHome: null,
+            });
+            appendLog(
+              'nfc',
+              `Neuer Sticker (${normalizedUid}) → Zuhause „${autoSelectedHome.name}“${
+                wifiMatchedHome && detectedWifi ? ` per WLAN „${detectedWifi}“` : ''
+              } erkannt (${untaggedInHome.length} Prüfpunkt${
+                untaggedInHome.length === 1 ? '' : 'e'
+              } ohne Tag)`
+            );
+          } else {
+            const autoPrefix = i18nRef.current.t('defaults.nfc_auto_prefix');
+            const autoIndex = getNextAutoNfcIndex(
+              currentItems.filter((item) => item.homeId === autoSelectedHome.id),
+              autoPrefix
+            );
+            const created: CheckItem = {
+              id: createId(),
+              homeId: autoSelectedHome.id,
+              title: `${autoPrefix}${autoIndex}`,
+              nfcTagUid: normalizedUid,
+              nfcTagProgrammed: false,
+              needsTagRewrite: true,
+              tagDetails: blankDetails,
+              isChecked: false,
+              lastCheckedTimestamp: null,
+            };
+            setAllItems((prev) => [...prev, created]);
+            setSettings((prev) => ({ ...prev, activeHomeId: autoSelectedHome.id }));
+            setPendingUnknownNfcTag({
+              tagUidHex: normalizedUid,
+              tagDetails: blankDetails,
+              detectedWifiSsid: detectedWifi,
+              wifiMatchedHomeId: wifiMatchedHome?.id ?? null,
+              selectedHomeId: autoSelectedHome.id,
+              step: 'name_direct',
+              linkedItem: created,
+              linkedHome: autoSelectedHome,
+            });
+            appendLog(
+              'nfc',
+              `Neuer Sticker (${normalizedUid}) → alle Prüfpunkte in „${autoSelectedHome.name}“ haben bereits einen Tag → „${created.title}“ direkt angelegt (Haken unverändert)`
+            );
+          }
+        } else {
+          setPendingUnknownNfcTag({
+            tagUidHex: normalizedUid,
+            tagDetails: blankDetails,
+            detectedWifiSsid: detectedWifi,
+            wifiMatchedHomeId: null,
+            selectedHomeId: null,
+            step: 'select_home',
+            linkedItem: null,
+            linkedHome: null,
+          });
+          appendLog(
+            'nfc',
+            `Neuer Sticker (${normalizedUid}) → ${
+              detectedWifi
+                ? `WLAN „${detectedWifi}“ keinem Zuhause zugeordnet`
+                : 'kein bekanntes Heim-WLAN erkannt'
+            } → Zuhause-Auswahl geöffnet`
+          );
+        }
       }
     },
     [appendLog, inspectTagDetails, showSnackbar]
   );
 
-  const confirmNewNfcItemName = useCallback(
-    (title: string) => {
-      if (!pendingNewNfcItem) return;
-      const trimmed = title.trim();
-      const targetId = pendingNewNfcItem.id;
-      const fallbackTitle = pendingNewNfcItem.title;
-      setPendingNewNfcItem(null);
+  const selectHomeForUnknownTag = useCallback(
+    (homeId: string) => {
+      const pending = pendingUnknownNfcTagRef.current;
+      if (!pending) return;
+      const targetHome = homesRef.current.find((h) => h.id === homeId);
+      if (!targetHome) return;
 
-      if (trimmed) {
-        setAllItems((prev) =>
-          prev.map((item) => (item.id === targetId ? { ...item, title: trimmed } : item))
+      const homeItems = itemsRef.current.filter((item) => item.homeId === targetHome.id);
+      const untagged = homeItems.filter((item) => !item.nfcTagUid);
+
+      if (untagged.length > 0) {
+        setPendingUnknownNfcTag({
+          ...pending,
+          selectedHomeId: targetHome.id,
+          step: 'choose_action',
+        });
+        appendLog(
+          'nfc',
+          `Zuhause „${targetHome.name}“ für neuen Tag (${pending.tagUidHex}) gewählt (${untagged.length} ohne Tag)`
         );
-        showSnackbar(i18nRef.current.t('snackbar.nfc_created_named', { title: trimmed }));
-        appendLog('nfc', `Neuer NFC-Check benannt: „${trimmed}“`);
       } else {
-        showSnackbar(i18nRef.current.t('snackbar.nfc_created_default', { title: fallbackTitle }));
+        const autoPrefix = i18nRef.current.t('defaults.nfc_auto_prefix');
+        const autoIndex = getNextAutoNfcIndex(homeItems, autoPrefix);
+        const created: CheckItem = {
+          id: createId(),
+          homeId: targetHome.id,
+          title: `${autoPrefix}${autoIndex}`,
+          nfcTagUid: pending.tagUidHex,
+          nfcTagProgrammed: false,
+          needsTagRewrite: true,
+          tagDetails: pending.tagDetails ?? buildBlankTagDetailsForUid(pending.tagUidHex),
+          isChecked: false,
+          lastCheckedTimestamp: null,
+        };
+        setAllItems((prev) => [...prev, created]);
+        setSettings((prev) => ({ ...prev, activeHomeId: targetHome.id }));
+        setPendingUnknownNfcTag({
+          ...pending,
+          selectedHomeId: targetHome.id,
+          step: 'name_direct',
+          linkedItem: created,
+          linkedHome: targetHome,
+        });
+        appendLog(
+          'nfc',
+          `Zuhause „${targetHome.name}“ gewählt (alle Prüfpunkte bereits mit Tag) → „${created.title}“ direkt angelegt`
+        );
       }
     },
-    [appendLog, pendingNewNfcItem, showSnackbar]
+    [appendLog]
   );
 
-  const dismissNewNfcItemDialog = useCallback(() => {
-    if (!pendingNewNfcItem) return;
-    const fallbackTitle = pendingNewNfcItem.title;
-    setPendingNewNfcItem(null);
-    showSnackbar(i18nRef.current.t('snackbar.nfc_kept_default', { title: fallbackTitle }));
-    appendLog('nfc', `Dialog abgebrochen → „${fallbackTitle}“ beibehalten`);
-  }, [appendLog, pendingNewNfcItem, showSnackbar]);
+  const backToHomeSelectForUnknownTag = useCallback(() => {
+    const pending = pendingUnknownNfcTagRef.current;
+    if (!pending || homesRef.current.length <= 1) return;
+    setPendingUnknownNfcTag({
+      ...pending,
+      selectedHomeId: null,
+      step: 'select_home',
+    });
+  }, []);
+
+  const equipExistingItemWithUnknownTag = useCallback(
+    (itemId: string) => {
+      const pending = pendingUnknownNfcTagRef.current;
+      if (!pending) return;
+      const targetItem = itemsRef.current.find((item) => item.id === itemId);
+      if (!targetItem) return;
+      const targetHome =
+        homesRef.current.find((h) => h.id === targetItem.homeId) ?? homesRef.current[0];
+      const tagDetails = pending.tagDetails ?? buildBlankTagDetailsForUid(pending.tagUidHex);
+
+      const updatedItem: CheckItem = {
+        ...targetItem,
+        nfcTagUid: pending.tagUidHex,
+        nfcTagProgrammed: false,
+        needsTagRewrite: true,
+        tagDetails,
+      };
+
+      setAllItems((prev) =>
+        prev.map((item) => {
+          if (item.id === targetItem.id) return updatedItem;
+          if (item.nfcTagUid?.toUpperCase() === pending.tagUidHex.toUpperCase()) {
+            return {
+              ...item,
+              nfcTagUid: null,
+              nfcTagProgrammed: false,
+              tagVersion: undefined,
+              needsTagRewrite: false,
+              writtenHomeName: null,
+              writtenItemTitle: null,
+              writtenWifiSsid: null,
+              tagWifiOmittedForSpace: false,
+              tagDetails: null,
+            };
+          }
+          return item;
+        })
+      );
+      setSettings((prev) => ({ ...prev, activeHomeId: targetHome.id }));
+      setNfcWriteState({
+        status: 'ready',
+        itemId: updatedItem.id,
+        itemTitle: updatedItem.title,
+        homeName: targetHome.name,
+      });
+      setPendingUnknownNfcTag({
+        ...pending,
+        selectedHomeId: targetHome.id,
+        step: 'offer_write',
+        linkedItem: updatedItem,
+        linkedHome: targetHome,
+      });
+      showSnackbar(i18nRef.current.t('snackbar.nfc_linked_existing', { title: updatedItem.title }));
+      appendLog(
+        'nfc',
+        `Tag (${pending.tagUidHex}) mit bestehendem Prüfpunkt „${updatedItem.title}“ (${targetHome.name}) verknüpft (Haken unverändert) → Beschreiben bereit`
+      );
+    },
+    [appendLog, showSnackbar]
+  );
+
+  const createNewItemWithUnknownTag = useCallback(
+    (title: string) => {
+      const pending = pendingUnknownNfcTagRef.current;
+      if (!pending || !pending.selectedHomeId) return;
+      const targetHome =
+        homesRef.current.find((h) => h.id === pending.selectedHomeId) ?? homesRef.current[0];
+      const trimmed = title.trim();
+      const autoPrefix = i18nRef.current.t('defaults.nfc_auto_prefix');
+      const autoIndex = getNextAutoNfcIndex(
+        itemsRef.current.filter((item) => item.homeId === targetHome.id),
+        autoPrefix
+      );
+      const finalTitle = trimmed || `${autoPrefix}${autoIndex}`;
+      const tagDetails = pending.tagDetails ?? buildBlankTagDetailsForUid(pending.tagUidHex);
+
+      const created: CheckItem = {
+        id: createId(),
+        homeId: targetHome.id,
+        title: finalTitle,
+        nfcTagUid: pending.tagUidHex,
+        nfcTagProgrammed: false,
+        needsTagRewrite: true,
+        tagDetails,
+        isChecked: false,
+        lastCheckedTimestamp: null,
+      };
+
+      setAllItems((prev) => [...prev, created]);
+      setSettings((prev) => ({ ...prev, activeHomeId: targetHome.id }));
+      setNfcWriteState({
+        status: 'ready',
+        itemId: created.id,
+        itemTitle: created.title,
+        homeName: targetHome.name,
+      });
+      setPendingUnknownNfcTag({
+        ...pending,
+        step: 'offer_write',
+        linkedItem: created,
+        linkedHome: targetHome,
+      });
+      showSnackbar(
+        i18nRef.current.t('snackbar.nfc_created_unlinked_check', { title: created.title })
+      );
+      appendLog(
+        'nfc',
+        `Neuer Prüfpunkt „${created.title}“ (${targetHome.name}) mit Tag (${pending.tagUidHex}) angelegt (Haken offen) → Beschreiben bereit`
+      );
+    },
+    [appendLog, showSnackbar]
+  );
+
+  const confirmDirectNewNfcItemName = useCallback(
+    (title: string) => {
+      const pending = pendingUnknownNfcTagRef.current;
+      if (!pending || !pending.linkedItem) return;
+      const targetItem = pending.linkedItem;
+      const targetHome =
+        pending.linkedHome ??
+        homesRef.current.find((h) => h.id === targetItem.homeId) ??
+        homesRef.current[0];
+      const trimmed = title.trim();
+      const finalTitle = trimmed || targetItem.title;
+
+      if (trimmed && trimmed !== targetItem.title) {
+        setAllItems((prev) =>
+          prev.map((item) => (item.id === targetItem.id ? { ...item, title: trimmed } : item))
+        );
+      }
+
+      const updatedItem: CheckItem = { ...targetItem, title: finalTitle };
+      setNfcWriteState({
+        status: 'ready',
+        itemId: updatedItem.id,
+        itemTitle: updatedItem.title,
+        homeName: targetHome.name,
+      });
+      setPendingUnknownNfcTag({
+        ...pending,
+        step: 'offer_write',
+        linkedItem: updatedItem,
+        linkedHome: targetHome,
+      });
+      showSnackbar(
+        i18nRef.current.t('snackbar.nfc_created_unlinked_check', { title: updatedItem.title })
+      );
+      appendLog(
+        'nfc',
+        `Direkt angelegter NFC-Prüfpunkt benannt: „${updatedItem.title}“ (${targetHome.name}) → Beschreiben bereit`
+      );
+    },
+    [appendLog, showSnackbar]
+  );
+
+  const dismissUnknownNfcTagDialog = useCallback(() => {
+    const pending = pendingUnknownNfcTagRef.current;
+    if (!pending) return;
+    setPendingUnknownNfcTag(null);
+
+    if (pending.step === 'offer_write') {
+      if (
+        nfcWriteStateRef.current.status === 'ready' &&
+        nfcWriteStateRef.current.itemId === pending.linkedItem?.id
+      ) {
+        setNfcWriteState({ status: 'idle' });
+      }
+      appendLog(
+        'nfc',
+        `Tag-Verknüpfung für „${pending.linkedItem?.title ?? pending.tagUidHex}“ abgeschlossen (Beschreiben später)`
+      );
+      return;
+    }
+
+    if (pending.step === 'name_direct' && pending.linkedItem) {
+      const fallbackTitle = pending.linkedItem.title;
+      showSnackbar(i18nRef.current.t('snackbar.nfc_kept_default', { title: fallbackTitle }));
+      appendLog('nfc', `Benennung übersprungen → „${fallbackTitle}“ beibehalten`);
+      return;
+    }
+
+    appendLog('nfc', `Zuordnung für unbekannten Tag (${pending.tagUidHex}) abgebrochen`);
+  }, [appendLog, showSnackbar]);
 
   const toggleHomeWifiReset = useCallback(
     (enabled: boolean) => {
@@ -2273,10 +2628,10 @@ export function useLeavingCheckState() {
         ? SIMULATED_LATEST_RELEASE
         : {
             ...SIMULATED_LATEST_RELEASE,
-            versionName: '1.2.6',
-            tagName: 'v1.2.6',
-            releaseName: 'LeavingCheck v1.2.6',
-            apkFileName: 'leavingCheck_1.2.6.apk',
+            versionName: '1.3.2',
+            tagName: 'v1.3.2',
+            releaseName: 'LeavingCheck v1.3.2',
+            apkFileName: 'leavingCheck_1.3.2.apk',
           };
     setSettings((prev) => ({
       ...prev,
@@ -2865,7 +3220,7 @@ export function useLeavingCheckState() {
     setTutorialTriggeredFromFirstLaunch(false);
     setActivePermissionPromptMode(null);
     setSimulatedCurrentSsid(DEFAULT_HOMES[0].wifiSsids[0]);
-    setPendingNewNfcItem(null);
+    setPendingUnknownNfcTag(null);
     setPendingTagRewrite(null);
     setPendingBackupImport(null);
     setNfcWriteState({ status: 'idle' });
@@ -2896,7 +3251,7 @@ export function useLeavingCheckState() {
     setPermissions,
     showTutorial,
     activePermissionPromptMode,
-    pendingNewNfcItem,
+    pendingUnknownNfcTag,
     pendingTagRewrite,
     pendingBackupImport,
     nfcWriteState,
@@ -2929,8 +3284,12 @@ export function useLeavingCheckState() {
     manualResetAll,
     handleNfcScan,
     dismissPendingTagRewrite,
-    confirmNewNfcItemName,
-    dismissNewNfcItemDialog,
+    selectHomeForUnknownTag,
+    backToHomeSelectForUnknownTag,
+    equipExistingItemWithUnknownTag,
+    createNewItemWithUnknownTag,
+    confirmDirectNewNfcItemName,
+    dismissUnknownNfcTagDialog,
     toggleHomeWifiReset,
     setMinAwayMinutes,
     updateDailyTimeReset,
