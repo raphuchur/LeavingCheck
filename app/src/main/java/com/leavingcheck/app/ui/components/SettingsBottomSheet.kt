@@ -1299,10 +1299,11 @@ private fun UpdatesAndHelpSubmenu(
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
-                            Text(
-                                text = updateStatus.release.releaseNotes,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                            ReleaseChangelogSection(
+                                release = updateStatus.release,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                initiallyCollapsed = false,
+                                previewBulletLimit = 4
                             )
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -1365,22 +1366,32 @@ private fun UpdatesAndHelpSubmenu(
                 }
 
                 is AppUpdateStatus.ReadyToInstall -> {
-                    Button(
-                        onClick = onInstallUpdate,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(
-                            Icons.Rounded.InstallMobile,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            if (updateStatus.needsInstallPermission) {
-                                "  ${strings["settings.updates_allow_install"]}"
-                            } else {
-                                "  ${strings.format("settings.updates_install_version", "version" to updateStatus.release.versionName)}"
-                            }
-                        )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (updateStatus.release.changelogLines.isNotEmpty()) {
+                            ReleaseChangelogSection(
+                                release = updateStatus.release,
+                                contentColor = MaterialTheme.colorScheme.onSurface,
+                                initiallyCollapsed = true,
+                                previewBulletLimit = 4
+                            )
+                        }
+                        Button(
+                            onClick = onInstallUpdate,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(
+                                Icons.Rounded.InstallMobile,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                if (updateStatus.needsInstallPermission) {
+                                    "  ${strings["settings.updates_allow_install"]}"
+                                } else {
+                                    "  ${strings.format("settings.updates_install_version", "version" to updateStatus.release.versionName)}"
+                                }
+                            )
+                        }
                     }
                 }
 

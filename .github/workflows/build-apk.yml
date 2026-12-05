@@ -105,28 +105,85 @@ jobs:
             jarsigner -verify -strict "$EXPECTED"
           fi
 
+      - name: Versions-Changelog extrahieren
+        id: changelog
+        env:
+          APP_VERSION: ${{ steps.version.outputs.version_name }}
+        shell: bash
+        run: |
+          NOTES_FILE="app/build/outputs/apk/release/changelog_v${APP_VERSION}.md"
+          DEDICATED_FILE="changelogs/v${APP_VERSION}.md"
+
+          if [ -f "${DEDICATED_FILE}" ] && [ -s "${DEDICATED_FILE}" ]; then
+            cp "${DEDICATED_FILE}" "${NOTES_FILE}"
+          elif [ -f "CHANGELOG.md" ]; then
+            awk -v ver="${APP_VERSION}" '
+              BEGIN {
+                found = 0
+                escaped = ver
+                gsub(/\./, "\\.", escaped)
+                pattern = "^## \\[v?" escaped "\\]"
+              }
+              /^## \[/ {
+                if (found) exit
+                if ($0 ~ pattern) {
+                  found = 1
+                  next
+                }
+              }
+              found { print }
+            ' CHANGELOG.md | sed -e '/./,$!d' -e :a -e '/^\n*$/{$d;N;ba' -e '}' > "${NOTES_FILE}"
+          fi
+
+          if [ -s "${NOTES_FILE}" ]; then
+            echo "has_notes=true" >> "$GITHUB_OUTPUT"
+            echo "notes_file=${NOTES_FILE}" >> "$GITHUB_OUTPUT"
+            echo "Extrahiertes Changelog für v${APP_VERSION}:"
+            cat "${NOTES_FILE}"
+          else
+            rm -f "${NOTES_FILE}"
+            echo "has_notes=false" >> "$GITHUB_OUTPUT"
+            echo "Kein Eintrag für v${APP_VERSION} in CHANGELOG.md gefunden – nutze GitHub Auto-Notes als Fallback."
+          fi
+
       - name: leavingCheck_<Version>.apk als Download-Artefakt hochladen
         uses: actions/upload-artifact@v4
         with:
           name: leavingCheck_${{ steps.version.outputs.version_name }}
-          path: app/build/outputs/apk/release/leavingCheck_${{ steps.version.outputs.version_name }}.apk
+          path: |
+            app/build/outputs/apk/release/leavingCheck_${{ steps.version.outputs.version_name }}.apk
+            ${{ steps.changelog.outputs.notes_file }}
           retention-days: 30
 
-      - name: GitHub Release mit direktem APK-Download veröffentlichen
+      - name: GitHub Release mit direktem APK-Download & Changelog veröffentlichen
         env:
           GH_TOKEN: ${{ github.token }}
           APP_VERSION: ${{ steps.version.outputs.version_name }}
           APK_PATH: app/build/outputs/apk/release/leavingCheck_${{ steps.version.outputs.version_name }}.apk
+          HAS_NOTES: ${{ steps.changelog.outputs.has_notes }}
+          NOTES_FILE: ${{ steps.changelog.outputs.notes_file }}
         shell: bash
         run: |
           RELEASE_TAG="v${APP_VERSION}"
           if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
             gh release upload "${RELEASE_TAG}" "${APK_PATH}" --clobber
+            if [ "${HAS_NOTES}" = "true" ] && [ -s "${NOTES_FILE}" ]; then
+              gh release edit "${RELEASE_TAG}" \
+                --title "LeavingCheck v${APP_VERSION}" \
+                --notes-file "${NOTES_FILE}"
+            fi
           else
-            gh release create "${RELEASE_TAG}" "${APK_PATH}" \
-              --target "${GITHUB_SHA}" \
-              --title "LeavingCheck v${APP_VERSION}" \
-              --generate-notes
+            if [ "${HAS_NOTES}" = "true" ] && [ -s "${NOTES_FILE}" ]; then
+              gh release create "${RELEASE_TAG}" "${APK_PATH}" \
+                --target "${GITHUB_SHA}" \
+                --title "LeavingCheck v${APP_VERSION}" \
+                --notes-file "${NOTES_FILE}"
+            else
+              gh release create "${RELEASE_TAG}" "${APK_PATH}" \
+                --target "${GITHUB_SHA}" \
+                --title "LeavingCheck v${APP_VERSION}" \
+                --generate-notes
+            fi
           fi
 
       - name: Temporären Keystore sicher löschen

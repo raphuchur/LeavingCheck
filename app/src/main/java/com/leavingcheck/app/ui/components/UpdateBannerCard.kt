@@ -1,5 +1,7 @@
 package com.leavingcheck.app.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,11 +12,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.InstallMobile
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -22,13 +27,20 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.leavingcheck.app.i18n.LocalAppStrings
 import com.leavingcheck.app.update.AppUpdateStatus
+import com.leavingcheck.app.update.ReleaseChangelogLine
 import com.leavingcheck.app.update.ReleaseUpdateInfo
 
 @Composable
@@ -122,11 +134,15 @@ fun UpdateBannerCard(
 
                         else -> {
                             val sizeSuffix = if (release.apkSizeBytes > 0L) {
-                                " (${strings.formatBytesMb(release.apkSizeBytes)})"
+                                " · ${strings.formatBytesMb(release.apkSizeBytes)}"
                             } else {
                                 ""
                             }
-                            "${release.releaseNotes}$sizeSuffix"
+                            if (release.changelogLines.isNotEmpty()) {
+                                "${release.apkFileName}$sizeSuffix"
+                            } else {
+                                "${release.releaseNotes}$sizeSuffix"
+                            }
                         }
                     }
 
@@ -152,6 +168,22 @@ fun UpdateBannerCard(
                         )
                     }
                 }
+            }
+
+            if (updateStatus is AppUpdateStatus.UpdateAvailable) {
+                ReleaseChangelogSection(
+                    release = release,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    initiallyCollapsed = false,
+                    previewBulletLimit = 3
+                )
+            } else if (updateStatus is AppUpdateStatus.ReadyToInstall && release.changelogLines.isNotEmpty()) {
+                ReleaseChangelogSection(
+                    release = release,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    initiallyCollapsed = true,
+                    previewBulletLimit = 3
+                )
             }
 
             if (updateStatus is AppUpdateStatus.Downloading) {
@@ -210,4 +242,187 @@ fun UpdateBannerCard(
             }
         }
     }
+}
+
+@Composable
+internal fun ReleaseChangelogSection(
+    release: ReleaseUpdateInfo,
+    contentColor: Color,
+    initiallyCollapsed: Boolean = false,
+    previewBulletLimit: Int = 3,
+    modifier: Modifier = Modifier
+) {
+    val strings = LocalAppStrings.current
+    val lines = remember(release.versionName, release.changelogLines, release.releaseNotes) {
+        if (release.changelogLines.isNotEmpty()) {
+            release.changelogLines
+        } else if (release.releaseNotes.isNotBlank()) {
+            listOf(ReleaseChangelogLine(text = release.releaseNotes, isSectionHeader = false))
+        } else {
+            emptyList()
+        }
+    }
+
+    if (lines.isEmpty()) return
+
+    val totalBullets = remember(lines) { lines.count { !it.isSectionHeader } }
+    var isExpanded by remember(release.versionName, initiallyCollapsed) { mutableStateOf(false) }
+
+    val previewLines = remember(lines, previewBulletLimit) {
+        slicePreviewChangelogLines(lines, previewBulletLimit)
+    }
+    val hasOverflow = totalBullets > previewBulletLimit
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        HorizontalDivider(color = contentColor.copy(alpha = 0.14f))
+
+        if (initiallyCollapsed) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { isExpanded = !isExpanded }
+                    .padding(vertical = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (isExpanded) {
+                        strings["update.changelog_toggle_hide"]
+                    } else {
+                        strings["update.changelog_toggle_show"]
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = contentColor
+                )
+                Icon(
+                    imageVector = if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = null,
+                    tint = contentColor,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+
+            AnimatedVisibility(visible = isExpanded) {
+                ChangelogEntriesList(
+                    lines = lines,
+                    contentColor = contentColor
+                )
+            }
+        } else {
+            Text(
+                text = strings.format(
+                    "update.changelog_header",
+                    "version" to release.versionName
+                ),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = contentColor
+            )
+
+            ChangelogEntriesList(
+                lines = if (isExpanded || !hasOverflow) lines else previewLines,
+                contentColor = contentColor
+            )
+
+            if (hasOverflow) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { isExpanded = !isExpanded }
+                        .padding(vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (isExpanded) {
+                            strings["update.changelog_show_less"]
+                        } else {
+                            strings.format(
+                                "update.changelog_show_more",
+                                "count" to totalBullets
+                            )
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = contentColor
+                    )
+                    Icon(
+                        imageVector = if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        contentDescription = null,
+                        tint = contentColor,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChangelogEntriesList(
+    lines: List<ReleaseChangelogLine>,
+    contentColor: Color
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        lines.forEachIndexed { index, entry ->
+            if (entry.isSectionHeader) {
+                Text(
+                    text = entry.text,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = contentColor.copy(alpha = 0.78f),
+                    modifier = Modifier.padding(top = if (index == 0) 0.dp else 4.dp)
+                )
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Text(
+                        text = "•",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Bold,
+                        color = contentColor.copy(alpha = 0.75f)
+                    )
+                    Text(
+                        text = entry.text,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = contentColor.copy(alpha = 0.9f),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun slicePreviewChangelogLines(
+    lines: List<ReleaseChangelogLine>,
+    bulletLimit: Int
+): List<ReleaseChangelogLine> {
+    val sliced = mutableListOf<ReleaseChangelogLine>()
+    var bulletsSeen = 0
+    for (line in lines) {
+        if (line.isSectionHeader) {
+            if (bulletsSeen >= bulletLimit) break
+            sliced += line
+        } else {
+            if (bulletsSeen >= bulletLimit) break
+            sliced += line
+            bulletsSeen++
+        }
+    }
+    while (sliced.isNotEmpty() && sliced.last().isSectionHeader) {
+        sliced.removeAt(sliced.lastIndex)
+    }
+    return sliced
 }

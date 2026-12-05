@@ -111,11 +111,17 @@ export type NfcWriteState =
       wifiOmittedDueToSpace?: boolean;
     };
 
+export interface ReleaseChangelogLine {
+  text: string;
+  isSectionHeader?: boolean;
+}
+
 export interface ReleaseUpdateInfo {
   versionName: string;
   tagName: string;
   releaseName: string;
   releaseNotes: string;
+  changelogLines?: ReleaseChangelogLine[];
   apkFileName: string;
   apkSizeBytes: number;
   htmlUrl: string;

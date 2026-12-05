@@ -47,6 +47,7 @@ import {
   PendingBackupImport,
   PendingTagRewrite,
   PermissionPromptMode,
+  ReleaseChangelogLine,
   ReleaseUpdateInfo,
   WifiPermissionState,
 } from '../types/leavingCheck';
@@ -528,7 +529,10 @@ export function MobilePreviewPhone({
                           ? `${updateState.progressPercent} % · ${formatMb(updateState.downloadedBytes)} / ${formatMb(updateState.totalBytes)}`
                           : updateState.status === 'readyToInstall'
                             ? i18n.t('update.banner_ready_desc')
-                            : `${updateState.release.releaseNotes} (${formatMb(updateState.release.apkSizeBytes)})`}
+                            : updateState.release.changelogLines &&
+                                updateState.release.changelogLines.length > 0
+                              ? `${updateState.release.apkFileName} · ${formatMb(updateState.release.apkSizeBytes)}`
+                              : `${updateState.release.releaseNotes} (${formatMb(updateState.release.apkSizeBytes)})`}
                       </p>
                     </div>
                   </div>
@@ -544,6 +548,26 @@ export function MobilePreviewPhone({
                     </button>
                   )}
                 </div>
+
+                {updateState.status === 'available' && (
+                  <ReleaseChangelogBlock
+                    release={updateState.release}
+                    i18n={i18n}
+                    initiallyCollapsed={false}
+                    previewBulletLimit={3}
+                  />
+                )}
+
+                {updateState.status === 'readyToInstall' &&
+                  updateState.release.changelogLines &&
+                  updateState.release.changelogLines.length > 0 && (
+                    <ReleaseChangelogBlock
+                      release={updateState.release}
+                      i18n={i18n}
+                      initiallyCollapsed={true}
+                      previewBulletLimit={3}
+                    />
+                  )}
 
                 {updateState.status === 'downloading' && (
                   <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-blue-200/80 dark:bg-blue-900">
@@ -2172,16 +2196,19 @@ export function MobilePreviewPhone({
                       )}
 
                       {updateState.status === 'available' && (
-                        <div className="space-y-2 rounded-2xl border border-blue-200 bg-blue-50/70 p-3 dark:border-blue-800 dark:bg-blue-950/40">
-                          <div className="text-xs font-semibold text-blue-950 dark:text-blue-100">
+                        <div className="space-y-2 rounded-2xl border border-blue-200 bg-blue-50/70 p-3 text-blue-950 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-100">
+                          <div className="text-xs font-semibold">
                             {i18n.t('settings.updates_available_title', {
                               version: updateState.release.versionName,
                             })}
                           </div>
-                          <p className="text-[11px] leading-relaxed text-blue-900/80 dark:text-blue-200/80">
-                            {updateState.release.releaseNotes}
-                          </p>
-                          <div className="flex gap-2">
+                          <ReleaseChangelogBlock
+                            release={updateState.release}
+                            i18n={i18n}
+                            initiallyCollapsed={false}
+                            previewBulletLimit={4}
+                          />
+                          <div className="flex gap-2 pt-1">
                             <button
                               type="button"
                               onClick={() => onDownloadUpdate(updateState.release)}
@@ -2228,18 +2255,31 @@ export function MobilePreviewPhone({
                       )}
 
                       {updateState.status === 'readyToInstall' && (
-                        <button
-                          type="button"
-                          onClick={onInstallUpdate}
-                          className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl bg-blue-700 px-3.5 py-2 text-xs font-medium text-white hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
-                        >
-                          <Download className="h-3.5 w-3.5" />
-                          <span>
-                            {i18n.t('settings.updates_install_version', {
-                              version: updateState.release.versionName,
-                            })}
-                          </span>
-                        </button>
+                        <div className="space-y-2">
+                          {updateState.release.changelogLines &&
+                            updateState.release.changelogLines.length > 0 && (
+                              <div className="text-slate-800 dark:text-slate-200">
+                                <ReleaseChangelogBlock
+                                  release={updateState.release}
+                                  i18n={i18n}
+                                  initiallyCollapsed={true}
+                                  previewBulletLimit={4}
+                                />
+                              </div>
+                            )}
+                          <button
+                            type="button"
+                            onClick={onInstallUpdate}
+                            className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl bg-blue-700 px-3.5 py-2 text-xs font-medium text-white hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
+                          >
+                            <Download className="h-3.5 w-3.5" />
+                            <span>
+                              {i18n.t('settings.updates_install_version', {
+                                version: updateState.release.versionName,
+                              })}
+                            </span>
+                          </button>
+                        </div>
                       )}
 
                       {updateState.status === 'error' && (
@@ -2867,3 +2907,140 @@ function ToggleSettingRow({ label, description, checked, onChange }: ToggleSetti
     </div>
   );
 }
+
+function slicePreviewChangelogLines(
+  lines: ReleaseChangelogLine[],
+  bulletLimit: number
+): ReleaseChangelogLine[] {
+  const sliced: ReleaseChangelogLine[] = [];
+  let bulletsSeen = 0;
+  for (const line of lines) {
+    if (line.isSectionHeader) {
+      if (bulletsSeen >= bulletLimit) break;
+      sliced.push(line);
+    } else {
+      if (bulletsSeen >= bulletLimit) break;
+      sliced.push(line);
+      bulletsSeen += 1;
+    }
+  }
+  while (sliced.length > 0 && sliced[sliced.length - 1].isSectionHeader) {
+    sliced.pop();
+  }
+  return sliced;
+}
+
+interface ReleaseChangelogBlockProps {
+  release: ReleaseUpdateInfo;
+  i18n: AppTranslator;
+  initiallyCollapsed?: boolean;
+  previewBulletLimit?: number;
+}
+
+function ReleaseChangelogBlock({
+  release,
+  i18n,
+  initiallyCollapsed = false,
+  previewBulletLimit = 3,
+}: ReleaseChangelogBlockProps) {
+  const [isExpanded, setIsExpanded] = useState(false);
+
+  useEffect(() => {
+    setIsExpanded(false);
+  }, [release.versionName, initiallyCollapsed]);
+
+  const lines: ReleaseChangelogLine[] =
+    release.changelogLines && release.changelogLines.length > 0
+      ? release.changelogLines
+      : release.releaseNotes.trim()
+        ? [{ text: release.releaseNotes, isSectionHeader: false }]
+        : [];
+
+  if (lines.length === 0) return null;
+
+  const totalBullets = lines.filter((line) => !line.isSectionHeader).length;
+  const hasOverflow = totalBullets > previewBulletLimit;
+  const visibleLines =
+    isExpanded || !hasOverflow ? lines : slicePreviewChangelogLines(lines, previewBulletLimit);
+
+  const renderEntries = (entries: ReleaseChangelogLine[]) => (
+    <div className="space-y-1">
+      {entries.map((entry, idx) =>
+        entry.isSectionHeader ? (
+          <div
+            key={`${entry.text}-${idx}`}
+            className={`text-[10px] font-semibold tracking-wide uppercase opacity-75 ${
+              idx > 0 ? 'pt-1' : ''
+            }`}
+          >
+            {entry.text}
+          </div>
+        ) : (
+          <div
+            key={`${entry.text}-${idx}`}
+            className="flex items-start gap-1.5 text-[11px] leading-relaxed opacity-90"
+          >
+            <span className="shrink-0 font-bold opacity-75" aria-hidden="true">
+              •
+            </span>
+            <span className="min-w-0 flex-1">{entry.text}</span>
+          </div>
+        )
+      )}
+    </div>
+  );
+
+  return (
+    <div className="mt-2.5 space-y-1.5 border-t border-current/15 pt-2">
+      {initiallyCollapsed ? (
+        <>
+          <button
+            type="button"
+            onClick={() => setIsExpanded((prev) => !prev)}
+            aria-expanded={isExpanded}
+            className="flex w-full items-center justify-between gap-2 py-0.5 text-left text-[11px] font-semibold opacity-95 hover:opacity-100"
+          >
+            <span>
+              {isExpanded
+                ? i18n.t('update.changelog_toggle_hide')
+                : i18n.t('update.changelog_toggle_show')}
+            </span>
+            {isExpanded ? (
+              <ChevronUp className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            ) : (
+              <ChevronDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            )}
+          </button>
+          {isExpanded && renderEntries(lines)}
+        </>
+      ) : (
+        <>
+          <div className="text-[11px] font-semibold">
+            {i18n.t('update.changelog_header', { version: release.versionName })}
+          </div>
+          {renderEntries(visibleLines)}
+          {hasOverflow && (
+            <button
+              type="button"
+              onClick={() => setIsExpanded((prev) => !prev)}
+              aria-expanded={isExpanded}
+              className="inline-flex items-center gap-1 pt-0.5 text-[11px] font-semibold opacity-95 hover:underline"
+            >
+              <span>
+                {isExpanded
+                  ? i18n.t('update.changelog_show_less')
+                  : i18n.t('update.changelog_show_more', { count: totalBullets })}
+              </span>
+              {isExpanded ? (
+                <ChevronUp className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              )}
+            </button>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+

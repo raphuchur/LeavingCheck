@@ -21,11 +21,17 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
+data class ReleaseChangelogLine(
+    val text: String,
+    val isSectionHeader: Boolean = false
+)
+
 data class ReleaseUpdateInfo(
     val versionName: String,
     val tagName: String,
     val releaseName: String,
     val releaseNotes: String,
+    val changelogLines: List<ReleaseChangelogLine> = emptyList(),
     val apkFileName: String,
     val apkDownloadUrl: String,
     val apkSizeBytes: Long,
@@ -233,12 +239,15 @@ class AppUpdateManager(private val context: Context) {
                             ?.takeIf { isAllowedGitHubUrl(it) }
                             ?: GITHUB_RELEASES_PAGE
 
+                        val parsedChangelog = parseChangelogLines(dto.body)
+
                         UpdateCheckResult.Available(
                             ReleaseUpdateInfo(
                                 versionName = normalizedRemote,
                                 tagName = dto.tagName,
                                 releaseName = dto.name?.takeIf { it.isNotBlank() } ?: "LeavingCheck v$normalizedRemote",
-                                releaseNotes = summarizeReleaseNotes(dto.body, strings),
+                                releaseNotes = summarizeReleaseNotes(parsedChangelog, strings),
+                                changelogLines = parsedChangelog,
                                 apkFileName = apkAsset.name,
                                 apkDownloadUrl = apkAsset.browserDownloadUrl,
                                 apkSizeBytes = apkAsset.size,
@@ -481,16 +490,16 @@ class AppUpdateManager(private val context: Context) {
         }.getOrDefault(false)
     }
 
-    private fun summarizeReleaseNotes(rawBody: String?, strings: AppStrings): String {
+    private fun summarizeReleaseNotes(
+        changelogLines: List<ReleaseChangelogLine>,
+        strings: AppStrings
+    ): String {
         val fallback = strings["update.notes_fallback"]
-        if (rawBody.isNullOrBlank()) return fallback
-        val cleaned = rawBody
-            .lines()
-            .map { it.trim().removePrefix("#").removePrefix("*").removePrefix("-").trim() }
-            .filter { it.isNotBlank() }
-            .take(3)
-            .joinToString(" · ")
-        return cleaned.take(180).ifBlank { fallback }
+        val summary = changelogLines
+            .filter { !it.isSectionHeader }
+            .take(2)
+            .joinToString(" · ") { it.text }
+        return summary.take(220).ifBlank { fallback }
     }
 
     companion object {
@@ -503,6 +512,70 @@ class AppUpdateManager(private val context: Context) {
         private const val MAX_APK_SIZE_BYTES = 150L * 1024L * 1024L
         const val AUTO_CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L
         const val MAX_UNUSED_APK_AGE_MS = 24L * 60L * 60L * 1000L
+
+        private val MARKDOWN_LINK_REGEX = Regex("\\[([^\\]]+)]\\([^)]+\\)")
+        private val MARKDOWN_BOLD_REGEX = Regex("\\*\\*(.+?)\\*\\*|__(.+?)__")
+        private val MARKDOWN_INLINE_CODE_REGEX = Regex("`([^`]+)`")
+        private val HORIZONTAL_RULE_REGEX = Regex("^[-*_]{3,}$")
+        private val BULLET_PREFIX_REGEX = Regex("^([-*•]|\\d+\\.)\\s+")
+
+        fun parseChangelogLines(rawBody: String?): List<ReleaseChangelogLine> {
+            if (rawBody.isNullOrBlank()) return emptyList()
+
+            val result = mutableListOf<ReleaseChangelogLine>()
+            var inHtmlComment = false
+
+            for (rawLine in rawBody.lines()) {
+                val trimmed = rawLine.trim()
+                if (trimmed.isEmpty()) continue
+
+                if (trimmed.startsWith("<!--")) {
+                    if (!trimmed.contains("-->")) inHtmlComment = true
+                    continue
+                }
+                if (inHtmlComment) {
+                    if (trimmed.contains("-->")) inHtmlComment = false
+                    continue
+                }
+                if (HORIZONTAL_RULE_REGEX.matches(trimmed)) continue
+
+                // Skip top-level version headers (e.g. "## [1.2.1] – 2026-12-04" or "# Changelog")
+                if (trimmed.startsWith("# ") || trimmed.startsWith("## ")) continue
+
+                // Preserve ### / #### category headers (e.g. "### Neu", "### Verbessert", "### Behoben")
+                if (trimmed.startsWith("###")) {
+                    val heading = cleanMarkdownInline(trimmed.trimStart('#').trim())
+                    if (heading.isNotBlank() && !heading.equals("Full Changelog", ignoreCase = true)) {
+                        result += ReleaseChangelogLine(text = heading, isSectionHeader = true)
+                    }
+                    continue
+                }
+
+                val withoutBullet = trimmed.replace(BULLET_PREFIX_REGEX, "").trim()
+                val cleaned = cleanMarkdownInline(withoutBullet)
+                if (cleaned.isBlank()) continue
+                if (cleaned.startsWith("Full Changelog:", ignoreCase = true)) continue
+
+                result += ReleaseChangelogLine(text = cleaned, isSectionHeader = false)
+                if (result.size >= 30) break
+            }
+
+            // Drop trailing orphan section headers with no entries beneath them
+            while (result.isNotEmpty() && result.last().isSectionHeader) {
+                result.removeAt(result.lastIndex)
+            }
+            return result
+        }
+
+        private fun cleanMarkdownInline(text: String): String {
+            return text
+                .replace(MARKDOWN_LINK_REGEX, "$1")
+                .replace(MARKDOWN_BOLD_REGEX) { match ->
+                    match.groupValues[1].ifEmpty { match.groupValues[2] }
+                }
+                .replace(MARKDOWN_INLINE_CODE_REGEX, "$1")
+                .trim()
+        }
 
         private val ALLOWED_GITHUB_HOSTS = setOf(
             "api.github.com",

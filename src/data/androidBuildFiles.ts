@@ -28,6 +28,7 @@ import icLauncherRoundXml from '../../app/src/main/res/mipmap-anydpi-v26/ic_laun
 import localeEnJson from '../../locales/en.json?raw';
 import localeDeJson from '../../locales/de.json?raw';
 import readmeMd from '../../README.md?raw';
+import changelogMd from '../../CHANGELOG.md?raw';
 import privacyMd from '../../PRIVACY.md?raw';
 import licenseText from '../../LICENSE?raw';
 
@@ -227,6 +228,13 @@ export const ANDROID_BUILD_FILES: AndroidProjectFile[] = [
     language: 'markdown',
     summary: 'Ausführliche GitHub-Dokumentation für raphuchur/LeavingCheck inkl. Privatprojekt-Hinweis, Haftung & Datenschutz',
     content: readmeMd,
+  },
+  {
+    path: 'CHANGELOG.md',
+    category: 'APK-CI-Pipeline',
+    language: 'markdown',
+    summary: 'Vollständige Versionshistorie aller Releases (automatische Quelle für GitHub-Release-Notes & In-App-Update-Changelog)',
+    content: changelogMd,
   },
   {
     path: 'PRIVACY.md',

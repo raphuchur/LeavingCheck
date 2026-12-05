@@ -13,6 +13,7 @@ import {
   PendingBackupImport,
   PendingTagRewrite,
   PermissionPromptMode,
+  ReleaseChangelogLine,
   ReleaseUpdateInfo,
   SharedNfcTagPayload,
   WifiPermissionState,
@@ -199,11 +200,81 @@ const DEFAULT_SETTINGS: AppSettingsState = {
 };
 
 const INITIAL_APP_VERSION = '1.2.1';
+
+function cleanMarkdownInline(text: string): string {
+  return text
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/\*\*(.+?)\*\*|__(.+?)__/g, (_, g1: string, g2: string) => g1 || g2)
+    .replace(/`([^`]+)`/g, '$1')
+    .trim();
+}
+
+function parseReleaseChangelogLines(rawBody?: string | null): ReleaseChangelogLine[] {
+  if (!rawBody || !rawBody.trim()) return [];
+  const result: ReleaseChangelogLine[] = [];
+  let inHtmlComment = false;
+
+  for (const rawLine of rawBody.split(/\r?\n/)) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) continue;
+
+    if (trimmed.startsWith('<!--')) {
+      if (!trimmed.includes('-->')) inHtmlComment = true;
+      continue;
+    }
+    if (inHtmlComment) {
+      if (trimmed.includes('-->')) inHtmlComment = false;
+      continue;
+    }
+    if (/^[-*_]{3,}$/.test(trimmed)) continue;
+    if (trimmed.startsWith('# ') || trimmed.startsWith('## ')) continue;
+
+    if (trimmed.startsWith('###')) {
+      const heading = cleanMarkdownInline(trimmed.replace(/^#+/, '').trim());
+      if (heading && heading.toLowerCase() !== 'full changelog') {
+        result.push({ text: heading, isSectionHeader: true });
+      }
+      continue;
+    }
+
+    const withoutBullet = trimmed.replace(/^([-*•]|\d+\.)\s+/, '').trim();
+    const cleaned = cleanMarkdownInline(withoutBullet);
+    if (!cleaned || /^full changelog:/i.test(cleaned)) continue;
+
+    result.push({ text: cleaned, isSectionHeader: false });
+    if (result.length >= 30) break;
+  }
+
+  while (result.length > 0 && result[result.length - 1].isSectionHeader) {
+    result.pop();
+  }
+  return result;
+}
+
+const SIMULATED_CHANGELOG_MARKDOWN = `### Neu
+- **Changelog in Update-Benachrichtigungen:** Alle Änderungen neuer Versionen erscheinen direkt im Update-Banner und in den Einstellungen.
+- **Automatisches Changelog-Archiv:** GitHub-Releases übernehmen die Versionshistorie automatisch aus \`CHANGELOG.md\`.
+- **Berechtigungs-Assistent:** Übersichtskarte beim Erststart und einmalige Erinnerung für noch fehlende Android-Freigaben.
+
+### Verbessert
+- Schnellere NFC-Tag-Erkennung und klarere Speicherbalken im NFC-Inspektor.
+
+### Behoben
+- Kleinere Darstellungs- und Stabilitätsverbesserungen beim Backup-Import.`;
+
+const SIMULATED_CHANGELOG_LINES = parseReleaseChangelogLines(SIMULATED_CHANGELOG_MARKDOWN);
+
 const SIMULATED_LATEST_RELEASE: ReleaseUpdateInfo = {
   versionName: '1.2.2',
   tagName: 'v1.2.2',
   releaseName: 'LeavingCheck v1.2.2',
-  releaseNotes: 'Verbesserte NFC-Inspektion, Berechtigungs-Assistent beim Erststart und Backup-Export.',
+  releaseNotes:
+    SIMULATED_CHANGELOG_LINES.filter((line) => !line.isSectionHeader)
+      .slice(0, 2)
+      .map((line) => line.text)
+      .join(' · ')
+      .slice(0, 220),
+  changelogLines: SIMULATED_CHANGELOG_LINES,
   apkFileName: 'leavingCheck_1.2.2.apk',
   apkSizeBytes: Math.round(7.6 * 1024 * 1024),
   htmlUrl: 'https://github.com/raphuchur/LeavingCheck/releases',
@@ -2156,18 +2227,20 @@ export function useLeavingCheckState() {
       if (remoteVersion && compareSemVer(remoteVersion, installedAppVersion) > 0) {
         const apkAsset =
           data.assets?.find((a) => a.name?.toLowerCase().endsWith('.apk')) ?? null;
+        const parsedChangelog = parseReleaseChangelogLines(data.body);
+        const summaryNotes =
+          parsedChangelog
+            .filter((line) => !line.isSectionHeader)
+            .slice(0, 2)
+            .map((line) => line.text)
+            .join(' · ')
+            .slice(0, 220) || 'Neue Version auf GitHub verfügbar.';
         const release: ReleaseUpdateInfo = {
           versionName: remoteVersion,
           tagName: data.tag_name ?? `v${remoteVersion}`,
           releaseName: data.name || `LeavingCheck v${remoteVersion}`,
-          releaseNotes:
-            (data.body ?? '')
-              .split('\n')
-              .map((l) => l.replace(/^[#*-]\s*/, '').trim())
-              .filter(Boolean)
-              .slice(0, 2)
-              .join(' · ')
-              .slice(0, 160) || 'Neue Version auf GitHub verfügbar.',
+          releaseNotes: summaryNotes,
+          changelogLines: parsedChangelog,
           apkFileName: apkAsset?.name ?? `leavingCheck_${remoteVersion}.apk`,
           apkSizeBytes: apkAsset?.size ?? SIMULATED_LATEST_RELEASE.apkSizeBytes,
           htmlUrl:

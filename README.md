@@ -7,6 +7,7 @@ Schlanke, lokal arbeitende Android-Checklisten-App für den Moment vor dem Verla
 > ### [Aktuelle APK unter GitHub Releases herunterladen](https://github.com/raphuchur/LeavingCheck/releases)
 >
 > Neuestes Release öffnen → `leavingCheck_<Version>.apk` laden → auf dem Android-Smartphone installieren.
+> Vollständige Versionshistorie: **[CHANGELOG.md](CHANGELOG.md)**
 
 ---
 
